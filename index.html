@@ -1,0 +1,3545 @@
+<!DOCTYPE html>
+<html lang="zh-CN" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>商品期权 3D 隐含波动率曲面工作台（全市场品种完整版）</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Three.js r128 & OrbitControls -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          colors: {
+            quant: {
+              bg: '#0B0E17',
+              panel: '#111827',
+              card: '#151D2F',
+              border: '#1F2A44'
+            }
+          },
+          fontFamily: {
+            sans: ['Inter', '-apple-system', 'BlinkMacSystemFont', '"PingFang SC"', '"Microsoft YaHei"', 'sans-serif'],
+            mono: ['ui-monospace', 'SFMono-Regular', 'Menlo', 'Monaco', 'Consolas', '"Liberation Mono"', 'monospace']
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    html, body {
+      background-color: #0B0E17;
+      color: #E2E8F0;
+      margin: 0;
+      padding: 0;
+      overflow-x: hidden;
+    }
+    .tabular-nums {
+      font-variant-numeric: tabular-nums;
+    }
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #0B0E17;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: rgba(59, 130, 246, 0.34);
+      border-radius: 3px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: rgba(59, 130, 246, 0.62);
+    }
+    .glass-hud {
+      background: rgba(11, 14, 23, 0.88);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      border: 1px solid rgba(59, 130, 246, 0.25);
+    }
+    input[type="range"].quant-slider {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      height: 4px;
+      background: #1F2A44;
+      border-radius: 2px;
+      outline: none;
+    }
+    input[type="range"].quant-slider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background: #3B82F6;
+      border: 2px solid #93C5FD;
+      cursor: pointer;
+      box-shadow: 0 0 8px rgba(59, 130, 246, 0.7);
+      transition: transform 0.12s ease;
+    }
+    input[type="range"].quant-slider::-webkit-slider-thumb:hover {
+      transform: scale(1.18);
+    }
+    @keyframes spinFast {
+      from { transform: rotate(0deg); }
+      to { transform: rotate(360deg); }
+    }
+    .animate-spin-fast {
+      animation: spinFast 0.7s linear infinite;
+    }
+    .dot-emerald { box-shadow: 0 0 9px rgba(16, 185, 129, 0.88); }
+    .dot-sky { box-shadow: 0 0 9px rgba(56, 189, 248, 0.88); }
+    .dot-amber { box-shadow: 0 0 9px rgba(245, 158, 11, 0.88); }
+  </style>
+</head>
+<body class="min-h-screen lg:h-screen lg:overflow-hidden flex flex-col bg-[#0B0E17] text-slate-200 selection:bg-blue-500/30">
+
+  <!-- ==================== 1. 顶部主控栏 ==================== -->
+  <header class="shrink-0 min-h-[54px] bg-[#111827] border-b border-[#1F2A44] px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 z-30">
+    <!-- Left: Brand + Same-Origin Badge + 63-Commodity Picker Trigger + NoCache Toggle -->
+    <div class="flex flex-wrap items-center gap-2.5">
+      <div class="flex items-center gap-2">
+        <div class="w-8 h-8 rounded-lg bg-gradient-to-br from-[#3B82F6] to-[#38BDF8] flex items-center justify-center shadow-lg shadow-blue-500/20 shrink-0">
+          <svg class="w-4 h-4 text-white" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M3 17l5.5-5.5 4 4L21 7M3 11.5l4-4 5 5 9-9" />
+          </svg>
+        </div>
+        <div>
+          <div class="flex items-center gap-1.5">
+            <h1 class="text-sm font-bold tracking-tight text-white leading-none">商品期权 3D 隐含波动率曲面工作台</h1>
+            <span id="sameOriginBadge" class="hidden px-1.5 py-0.5 text-[10px] font-mono font-semibold rounded bg-emerald-500/15 text-[#10B981] border border-emerald-500/35">同源直连</span>
+          </div>
+          <div class="text-[10px] text-slate-400 mt-0.5 font-mono">全市场 63 品种 · /health 800ms 两段式探活 · 手动同步</div>
+        </div>
+      </div>
+
+      <!-- Full-Market Searchable Commodity Picker Trigger -->
+      <button id="btnOpenPicker" type="button" title="点击打开全市场 63 品种选择器（支持搜索、五大交易所筛选、自选星标、自定义代码直查）"
+        class="flex items-center gap-2 bg-[#0B0E17] hover:bg-[#151D2F] border border-[#1F2A44] hover:border-[#3B82F6]/70 rounded-lg px-2.5 py-1.5 transition cursor-pointer group">
+        <svg class="w-3.5 h-3.5 text-[#38BDF8] shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-4.35-4.35M17 11A6 6 0 115 11a6 6 0 0112 0z" />
+        </svg>
+        <span id="pickerCurCode" class="font-mono text-xs font-bold text-white">P</span>
+        <span id="pickerCurName" class="text-xs font-medium text-slate-200">棕榈油</span>
+        <span id="pickerCurEx" class="px-1.5 py-0.5 rounded text-[10px] font-mono font-semibold bg-blue-500/15 text-[#38BDF8] border border-blue-500/30">DCE</span>
+        <span id="pickerCatalogCount" class="hidden sm:inline text-[10px] font-mono text-slate-500">63品种</span>
+        <svg class="w-3.5 h-3.5 text-slate-400 group-hover:text-white transition" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" />
+        </svg>
+      </button>
+
+      <!-- Force No-Cache Checkbox -->
+      <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#0B0E17] border border-[#1F2A44] hover:border-[#3B82F6]/45 cursor-pointer select-none text-[11px] text-slate-300 transition" title="向通道 A 发送 nocache=true，强制穿透后端内存缓存重新抓取行情">
+        <input id="toggleNoCacheTop" type="checkbox" class="accent-[#3B82F6] w-3.5 h-3.5 rounded cursor-pointer" />
+        <span>强制穿透缓存</span>
+      </label>
+    </div>
+
+    <!-- Right: Active Channel Pill + Manual Sync + Bridge Config -->
+    <div class="flex flex-wrap items-center gap-2">
+      <button id="btnChannelPill" type="button" title="点击打开桥接配置与实时诊断日志" class="flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-[#0B0E17] border border-[#1F2A44] hover:border-[#3B82F6]/50 transition cursor-pointer text-left">
+        <span id="pillDot" class="w-2 h-2 rounded-full bg-[#F59E0B] dot-amber shrink-0"></span>
+        <div class="flex items-center gap-1.5 text-[11px]">
+          <span id="pillTitle" class="font-semibold text-amber-300">初始化同步</span>
+          <span class="text-slate-600">·</span>
+          <span id="pillTiming" class="font-mono tabular-nums text-slate-400">探活 --ms / 拉数 --ms</span>
+        </div>
+      </button>
+
+      <button id="btnManualSync" type="button" class="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#3B82F6] hover:bg-blue-500 active:scale-[0.98] text-white text-xs font-semibold shadow-md shadow-blue-600/25 transition cursor-pointer">
+        <svg id="syncSpinner" class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+        </svg>
+        <span id="btnSyncText">手动刷新同步</span>
+      </button>
+
+      <button id="btnOpenConfig" type="button" class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#151D2F] hover:bg-slate-800 border border-[#1F2A44] hover:border-[#3B82F6]/50 text-slate-200 text-xs font-medium transition cursor-pointer">
+        <svg class="w-3.5 h-3.5 text-[#38BDF8]" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
+          <path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+        </svg>
+        <span>数据源 / 桥接配置</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- ==================== 2. 主工作区 (左侧 64% 3D 视口 + 右侧 36% 诊断分析) ==================== -->
+  <main class="flex-1 min-h-0 flex flex-col lg:flex-row overflow-hidden">
+
+    <!-- LEFT: KPI STRIP + 3D WEBGL VIEWPORT -->
+    <section class="w-full lg:w-[64%] lg:flex-1 flex flex-col min-h-[560px] lg:min-h-0 lg:h-full bg-[#0B0E17] border-b lg:border-b-0 lg:border-r border-[#1F2A44]">
+      <!-- Top KPI Strip -->
+      <div class="shrink-0 bg-[#111827]/95 border-b border-[#1F2A44] px-3 py-2 grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-2">
+        <div class="bg-[#0B0E17] border border-[#1F2A44] rounded-lg px-2.5 py-1.5">
+          <div class="flex items-center justify-between text-[10px] text-slate-400">
+            <span>近月期货 F</span>
+            <span id="kpiNearContract" class="font-mono text-[#38BDF8]">--</span>
+          </div>
+          <div id="kpiNearF" class="text-sm font-bold font-mono tabular-nums text-white mt-0.5">----</div>
+        </div>
+
+        <div class="bg-[#0B0E17] border border-[#1F2A44] rounded-lg px-2.5 py-1.5">
+          <div class="flex items-center justify-between text-[10px] text-slate-400">
+            <span>近月 ATM IV</span>
+            <span id="kpiNearDte" class="font-mono text-slate-400">--d</span>
+          </div>
+          <div id="kpiNearAtmIv" class="text-sm font-bold font-mono tabular-nums text-[#38BDF8] mt-0.5">--.--%</div>
+        </div>
+
+        <div class="bg-[#0B0E17] border border-[#1F2A44] rounded-lg px-2.5 py-1.5">
+          <div class="flex items-center justify-between text-[10px] text-slate-400">
+            <span>25D RR (偏度)</span>
+            <span id="kpiRrBias" class="text-[9px] px-1 rounded bg-slate-800 text-slate-300">中性</span>
+          </div>
+          <div id="kpiRr25" class="text-sm font-bold font-mono tabular-nums text-white mt-0.5">--.--%</div>
+        </div>
+
+        <div class="bg-[#0B0E17] border border-[#1F2A44] rounded-lg px-2.5 py-1.5">
+          <div class="flex items-center justify-between text-[10px] text-slate-400">
+            <span>25D BF (凸度)</span>
+            <span class="text-[9px] text-[#F59E0B] font-mono">Wing-ATM</span>
+          </div>
+          <div id="kpiBf25" class="text-sm font-bold font-mono tabular-nums text-[#F59E0B] mt-0.5">--.--%</div>
+        </div>
+
+        <div class="bg-[#0B0E17] border border-[#1F2A44] rounded-lg px-2.5 py-1.5">
+          <div class="flex items-center justify-between text-[10px] text-slate-400">
+            <span>期限斜率</span>
+            <span id="kpiSlopeTag" class="text-[9px] font-mono text-[#10B981]">正斜率</span>
+          </div>
+          <div id="kpiTermSlope" class="text-sm font-bold font-mono tabular-nums text-white mt-0.5">--.--%</div>
+        </div>
+
+        <div class="bg-[#0B0E17] border border-[#1F2A44] rounded-lg px-2.5 py-1.5">
+          <div class="flex items-center justify-between text-[10px] text-slate-400">
+            <span>Call / Put 墙</span>
+            <span class="text-[9px] font-mono text-slate-500">阻力/支撑</span>
+          </div>
+          <div class="text-xs font-bold font-mono tabular-nums mt-0.5 flex items-center gap-1">
+            <span id="kpiCallWall" class="text-[#F43F5E]">----</span>
+            <span class="text-slate-600">/</span>
+            <span id="kpiPutWall" class="text-[#10B981]">----</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- 3D WebGL Interactive Stage -->
+      <div class="relative flex-1 min-h-[450px] lg:min-h-0 overflow-hidden bg-[#0B0E17]">
+        <!-- Top Floating Controls -->
+        <div class="absolute top-2.5 left-2.5 right-2.5 z-20 flex flex-wrap items-center justify-between gap-2 pointer-events-none">
+          <div class="flex flex-wrap items-center gap-1.5 pointer-events-auto">
+            <!-- Z Metric Switcher -->
+            <div id="metricSwitcher" class="glass-hud rounded-lg p-1 flex items-center gap-0.5 text-[11px]">
+              <button data-metric="iv" class="px-2 py-1 rounded bg-[#3B82F6] text-white font-semibold cursor-pointer transition">IV (%)</button>
+              <button data-metric="gamma" class="px-2 py-1 rounded text-slate-300 hover:bg-slate-800 cursor-pointer transition">Gamma</button>
+              <button data-metric="vega" class="px-2 py-1 rounded text-slate-300 hover:bg-slate-800 cursor-pointer transition">Vega</button>
+              <button data-metric="vanna" class="px-2 py-1 rounded text-slate-300 hover:bg-slate-800 cursor-pointer transition">Vanna</button>
+              <button data-metric="volga" class="px-2 py-1 rounded text-slate-300 hover:bg-slate-800 cursor-pointer transition">Volga</button>
+            </div>
+            <!-- X Axis Switcher -->
+            <div id="xAxisSwitcher" class="glass-hud rounded-lg p-1 flex items-center gap-0.5 text-[11px]">
+              <button data-xaxis="moneyness" class="px-2 py-1 rounded bg-[#38BDF8]/25 text-[#38BDF8] border border-[#38BDF8]/40 font-semibold cursor-pointer transition">Moneyness</button>
+              <button data-xaxis="delta" class="px-2 py-1 rounded text-slate-300 hover:bg-slate-800 cursor-pointer transition">Delta</button>
+              <button data-xaxis="strike" class="px-2 py-1 rounded text-slate-300 hover:bg-slate-800 cursor-pointer transition">Strike (K)</button>
+            </div>
+          </div>
+
+          <!-- Camera Presets -->
+          <div id="cameraPresets" class="glass-hud rounded-lg p-1 flex items-center gap-0.5 text-[11px] pointer-events-auto">
+            <button data-cam="default" class="px-2 py-1 rounded bg-slate-700/80 text-white hover:bg-slate-600 cursor-pointer transition">重置视角</button>
+            <button data-cam="smile" class="px-2 py-1 rounded text-slate-300 hover:bg-slate-800 cursor-pointer transition">偏度正视</button>
+            <button data-cam="term" class="px-2 py-1 rounded text-slate-300 hover:bg-slate-800 cursor-pointer transition">期限侧视</button>
+            <button data-cam="top" class="px-2 py-1 rounded text-slate-300 hover:bg-slate-800 cursor-pointer transition">俯视热力</button>
+          </div>
+        </div>
+
+        <!-- Bottom-Left Visual Overlays -->
+        <div class="absolute bottom-3 left-3 z-20 flex flex-wrap items-center gap-2 glass-hud rounded-lg px-2.5 py-1.5 text-[11px]">
+          <label class="flex items-center gap-1 cursor-pointer select-none text-slate-300 hover:text-white">
+            <input id="toggleAtmSpine" type="checkbox" checked class="accent-[#38BDF8] cursor-pointer" />
+            <span>ATM 脊线</span>
+          </label>
+          <span class="text-slate-600">|</span>
+          <label class="flex items-center gap-1 cursor-pointer select-none text-slate-300 hover:text-white">
+            <input id="toggleRealScatter" type="checkbox" checked class="accent-[#F59E0B] cursor-pointer" />
+            <span>实测 OTM 散点</span>
+          </label>
+          <span class="text-slate-600">|</span>
+          <label class="flex items-center gap-1 cursor-pointer select-none text-slate-300 hover:text-white">
+            <input id="toggleOiBars" type="checkbox" checked class="accent-[#F43F5E] cursor-pointer" />
+            <span>OI 持仓墙</span>
+          </label>
+          <span class="text-slate-600">|</span>
+          <label class="flex items-center gap-1 cursor-pointer select-none text-slate-300 hover:text-white">
+            <input id="toggleWireframe" type="checkbox" checked class="accent-[#3B82F6] cursor-pointer" />
+            <span>线框网格</span>
+          </label>
+        </div>
+
+        <!-- Bottom-Right Residual Legend -->
+        <div class="absolute bottom-3 right-14 z-20 hidden sm:flex items-center gap-2 glass-hud px-2.5 py-1 rounded-lg text-[10px] font-mono text-slate-400 pointer-events-none">
+          <span id="viewportMeta" class="text-[#38BDF8]">25×17 · 实测 -- 点</span>
+          <span class="text-slate-600">|</span>
+          <span>散点残差: <i class="text-[#10B981] not-italic">●&lt;30bp</i> <i class="text-[#F59E0B] not-italic">●&lt;80bp</i> <i class="text-[#F43F5E] not-italic">●≥80bp</i></span>
+          <span class="text-slate-600">|</span>
+          <span>左键旋转 · 右键平移 · 滚轮缩放</span>
+        </div>
+
+        <!-- Right-Edge Colorbar Legend -->
+        <div class="absolute right-3 top-1/2 -translate-y-1/2 z-20 flex flex-col items-center gap-1 glass-hud px-1.5 py-2 rounded-lg pointer-events-none">
+          <span id="legendMax" class="text-[10px] font-mono tabular-nums text-[#F43F5E]">35.0%</span>
+          <div class="w-2.5 h-36 rounded-sm" style="background: linear-gradient(to bottom, #F43F5E 0%, #F59E0B 28%, #10B981 55%, #38BDF8 78%, #3B82F6 100%);"></div>
+          <span id="legendMin" class="text-[10px] font-mono tabular-nums text-[#3B82F6]">12.0%</span>
+        </div>
+
+        <!-- Raycaster Hover Diagnostic HUD -->
+        <div id="hoverHud" class="hidden absolute z-30 pointer-events-none glass-hud rounded-lg p-2.5 w-72 shadow-2xl border border-[#38BDF8]/40 text-xs">
+          <div class="flex items-center justify-between border-b border-[#1F2A44] pb-1.5 mb-1.5">
+            <span id="hudContract" class="font-bold text-[#38BDF8] font-mono">P2701 · 28D</span>
+            <span id="hudStrike" class="font-mono tabular-nums text-white font-semibold">K = 8600</span>
+          </div>
+          <div class="grid grid-cols-2 gap-x-2.5 gap-y-1 font-mono tabular-nums text-[11px]">
+            <div class="text-slate-400">标的期货 F(T):</div><div id="hudF" class="text-right text-white">--</div>
+            <div class="text-slate-400">Moneyness:</div><div id="hudM" class="text-right text-slate-200">--</div>
+            <div class="text-slate-400">Model IV:</div><div id="hudModelIv" class="text-right text-[#38BDF8] font-bold">--%</div>
+            <div class="text-slate-400">Real OTM IV:</div><div id="hudRealIv" class="text-right text-[#F59E0B] font-semibold">--%</div>
+            <div class="text-slate-400">拟合残差 (bps):</div><div id="hudResid" class="text-right text-[#10B981]">-- bp</div>
+            <div class="text-slate-400">Delta (C):</div><div id="hudDelta" class="text-right text-cyan-300">--</div>
+            <div class="text-slate-400">Gamma:</div><div id="hudGamma" class="text-right text-[#10B981]">--</div>
+            <div class="text-slate-400">Vega / Theta:</div><div id="hudVegaTheta" class="text-right text-blue-300">-- / --</div>
+            <div class="text-slate-400">Vanna / Volga:</div><div id="hudVannaVolga" class="text-right text-slate-300">-- / --</div>
+          </div>
+        </div>
+
+        <!-- Three.js Mount -->
+        <div id="threeContainer" class="w-full h-full cursor-grab active:cursor-grabbing"></div>
+      </div>
+    </section>
+
+    <!-- RIGHT (~36%, min 420px on lg): PINNED DIAGNOSTICS + TABBED ANALYTICS -->
+    <aside class="w-full lg:w-[36%] lg:min-w-[420px] h-auto lg:h-full bg-[#111827] flex flex-col min-h-0">
+
+      <!-- PINNED TOP CARD: 数据源与期货标的对齐诊断 -->
+      <div class="shrink-0 p-3 border-b border-[#1F2A44] bg-[#0E1424] space-y-2.5">
+        <div class="flex items-center justify-between gap-2">
+          <h2 class="text-xs font-bold text-white flex items-center gap-1.5">
+            <span class="w-1.5 h-4 rounded-full bg-[#3B82F6]"></span>
+            数据源与期货标的对齐诊断
+          </h2>
+          <span id="diagSyncClock" class="text-[10px] font-mono tabular-nums text-slate-400">--:--:--</span>
+        </div>
+
+        <div class="bg-[#151D2F] border border-[#1F2A44] rounded-lg p-2.5 space-y-2 text-[11px]">
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-slate-400 shrink-0">活跃数据通道</span>
+            <span id="diagDataSourceBadge" class="px-2 py-0.5 rounded font-mono text-[10px] font-semibold bg-amber-500/15 text-[#F59E0B] border border-amber-500/30 truncate">初始化中...</span>
+          </div>
+
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-slate-400 shrink-0">引擎 / 源状态</span>
+            <div class="flex items-center gap-1.5 flex-wrap justify-end">
+              <span id="diagEngineVer" class="font-mono text-slate-200 text-[10px]">--</span>
+              <span id="diagOriginTag" class="px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 font-mono text-[9px]">跨源</span>
+              <span id="diagCacheTag" class="px-1.5 py-0.5 rounded bg-blue-500/15 text-[#38BDF8] font-mono text-[9px]">实时拉取</span>
+            </div>
+          </div>
+
+          <div class="pt-1.5 border-t border-[#1F2A44] flex flex-wrap items-center justify-between gap-1 font-mono tabular-nums text-[10px]">
+            <span class="text-slate-400">
+              探活 /health: <strong id="diagHealthMs" class="text-[#10B981]">--ms</strong> <span id="diagHealthCap" class="text-slate-500">(800ms)</span>
+            </span>
+            <span class="text-slate-600">|</span>
+            <span class="text-slate-400">
+              拉数 /api/surface: <strong id="diagSurfaceMs" class="text-[#38BDF8]">--ms</strong> <span id="diagSurfaceCap" class="text-slate-500">(12000ms)</span>
+            </span>
+          </div>
+        </div>
+
+        <!-- Per-Expiry Futures Alignment Table -->
+        <div class="bg-[#0B0E17] border border-[#1F2A44] rounded-lg overflow-hidden">
+          <div class="px-2.5 py-1.5 bg-[#151D2F] border-b border-[#1F2A44] flex items-center justify-between">
+            <span class="text-[10px] font-semibold text-slate-300">各到期月期货标的来源 (点击行联动下方切片)</span>
+            <span id="diagExpirySummary" class="text-[10px] font-mono text-slate-400">-- 个到期月</span>
+          </div>
+          <div class="max-h-36 overflow-y-auto">
+            <table class="w-full text-[11px] font-mono tabular-nums border-collapse">
+              <thead class="bg-[#111827] text-slate-400 text-[10px] sticky top-0 z-10 border-b border-[#1F2A44]">
+                <tr>
+                  <th class="py-1.5 px-2 text-left">合约</th>
+                  <th class="py-1.5 px-1 text-right">DTE</th>
+                  <th class="py-1.5 px-1.5 text-right">标的 F(T)</th>
+                  <th class="py-1.5 px-1.5 text-center">期货标的来源</th>
+                  <th class="py-1.5 px-2 text-right">有效点/ATM</th>
+                </tr>
+              </thead>
+              <tbody id="diagExpiryTableBody" class="divide-y divide-[#1F2A44]/70">
+                <!-- Populated by JS -->
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- LOWER TABBED PANEL -->
+      <div class="shrink-0 flex border-b border-[#1F2A44] bg-[#0E1424] px-2 pt-2 gap-1" id="sidebarTabs">
+        <button data-tab="slices" class="flex-1 py-2 px-2 text-xs font-semibold rounded-t-lg bg-[#111827] text-[#38BDF8] border-t border-x border-[#1F2A44] cursor-pointer transition">
+          2D 切片图
+        </button>
+        <button data-tab="svi" class="flex-1 py-2 px-2 text-xs font-medium rounded-t-lg text-slate-400 hover:text-slate-200 cursor-pointer transition">
+          SVI 情景推演
+        </button>
+        <button data-tab="greeks" class="flex-1 py-2 px-2 text-xs font-medium rounded-t-lg text-slate-400 hover:text-slate-200 cursor-pointer transition">
+          希腊字母矩阵
+        </button>
+      </div>
+
+      <div class="flex-1 min-h-0 overflow-y-auto p-3 space-y-3">
+
+        <!-- TAB 1: 2D 切片图 -->
+        <div id="tab-slices" class="space-y-3">
+          <div class="flex items-center justify-between gap-2 bg-[#0B0E17] border border-[#1F2A44] rounded-lg px-2.5 py-1.5">
+            <span class="text-[11px] text-slate-400 shrink-0">当前诊断到期月:</span>
+            <select id="activeExpirySelect" class="flex-1 bg-transparent text-xs font-mono font-semibold text-[#38BDF8] focus:outline-none cursor-pointer text-right">
+            </select>
+          </div>
+
+          <div class="bg-[#0B0E17] border border-[#1F2A44] rounded-lg p-2.5">
+            <div class="flex items-center justify-between mb-1.5">
+              <h3 class="text-xs font-semibold text-slate-200">波动率微笑 (SVI 拟合 vs 实测 OTM)</h3>
+              <span id="smileRmseTag" class="text-[10px] font-mono text-[#10B981]">RMSE: -- bp</span>
+            </div>
+            <div class="relative w-full h-36">
+              <canvas id="canvasSmile" class="w-full h-full block"></canvas>
+            </div>
+            <div class="mt-1 flex items-center justify-between text-[10px] font-mono text-slate-400">
+              <span><i class="inline-block w-2.5 h-0.5 bg-[#38BDF8] mr-1 align-middle"></i>拟合曲面曲线</span>
+              <span><i class="inline-block w-1.5 h-1.5 rounded-full bg-[#F59E0B] mr-1 align-middle"></i>实测 OTM 散点</span>
+              <span><i class="inline-block w-2 h-0.5 border-t border-dashed border-slate-400 mr-1 align-middle"></i>ATM (K=F)</span>
+            </div>
+          </div>
+
+          <div class="bg-[#0B0E17] border border-[#1F2A44] rounded-lg p-2.5">
+            <div class="flex items-center justify-between mb-1.5">
+              <h3 class="text-xs font-semibold text-slate-200">ATM IV 期限结构 vs HV 参考线</h3>
+              <span id="hvRefLabel" class="text-[10px] font-mono text-[#F59E0B]">-- HV20 参考</span>
+            </div>
+            <div class="relative w-full h-32">
+              <canvas id="canvasTerm" class="w-full h-full block"></canvas>
+            </div>
+          </div>
+
+          <div class="bg-[#0B0E17] border border-[#1F2A44] rounded-lg p-2.5">
+            <div class="flex items-center justify-between mb-1.5">
+              <h3 class="text-xs font-semibold text-slate-200">Call vs Put OI 持仓墙分布</h3>
+              <div class="flex items-center gap-2 text-[10px] font-mono">
+                <span class="text-[#F43F5E]">■ Call OI</span>
+                <span class="text-[#10B981]">■ Put OI</span>
+              </div>
+            </div>
+            <div class="relative w-full h-40">
+              <canvas id="canvasOi" class="w-full h-full block"></canvas>
+            </div>
+          </div>
+        </div>
+
+        <!-- TAB 2: SVI 情景推演 -->
+        <div id="tab-svi" class="hidden space-y-3">
+          <div class="bg-[#0B0E17] border border-[#1F2A44] rounded-lg p-3 space-y-3">
+            <div class="flex items-center justify-between">
+              <h3 class="text-xs font-semibold text-white">实时压力测试推演 (叠加于当前曲面)</h3>
+              <button id="btnResetStress" type="button" class="px-2.5 py-1 text-[11px] rounded-md bg-[#151D2F] hover:bg-slate-700 text-[#38BDF8] border border-[#1F2A44] cursor-pointer transition">重置情景</button>
+            </div>
+
+            <div class="grid grid-cols-3 gap-1.5 font-mono tabular-nums text-[10px] bg-[#151D2F] p-2 rounded-lg border border-[#1F2A44]">
+              <div>
+                <div class="text-slate-400">Δ ATM IV</div>
+                <div id="stressDeltaAtm" class="text-xs font-bold text-[#38BDF8] mt-0.5">+0.00%</div>
+              </div>
+              <div>
+                <div class="text-slate-400">Δ 25D RR</div>
+                <div id="stressDeltaRr" class="text-xs font-bold text-[#F59E0B] mt-0.5">+0.00%</div>
+              </div>
+              <div>
+                <div class="text-slate-400">Δ 25D BF</div>
+                <div id="stressDeltaBf" class="text-xs font-bold text-[#10B981] mt-0.5">+0.00%</div>
+              </div>
+            </div>
+
+            <div class="space-y-1">
+              <div class="flex justify-between text-[11px]">
+                <span class="text-slate-300">平行隐波平移 (Parallel IV Shift)</span>
+                <span id="valParallel" class="font-mono tabular-nums text-[#38BDF8]">0.0%</span>
+              </div>
+              <input id="sliderParallel" type="range" min="-10" max="10" step="0.5" value="0" class="quant-slider" />
+            </div>
+
+            <div class="space-y-1">
+              <div class="flex justify-between text-[11px]">
+                <span class="text-slate-300">偏度倾斜冲击 (Skew Tilt Δρ)</span>
+                <span id="valSkew" class="font-mono tabular-nums text-[#F59E0B]">0.00</span>
+              </div>
+              <input id="sliderSkew" type="range" min="-0.35" max="0.35" step="0.02" value="0" class="quant-slider" />
+            </div>
+
+            <div class="space-y-1">
+              <div class="flex justify-between text-[11px]">
+                <span class="text-slate-300">凸度 / 曲率扭曲 (Convexity Δb)</span>
+                <span id="valCurve" class="font-mono tabular-nums text-[#10B981]">0.000</span>
+              </div>
+              <input id="sliderCurve" type="range" min="-0.08" max="0.12" step="0.005" value="0" class="quant-slider" />
+            </div>
+
+            <div class="space-y-1">
+              <div class="flex justify-between text-[11px]">
+                <span class="text-slate-300">期限结构斜率偏移 (Term Slope)</span>
+                <span id="valTermSlope" class="font-mono tabular-nums text-blue-400">0.0%</span>
+              </div>
+              <input id="sliderTermSlope" type="range" min="-6" max="6" step="0.5" value="0" class="quant-slider" />
+            </div>
+
+            <div class="space-y-1">
+              <div class="flex justify-between text-[11px]">
+                <span class="text-slate-300">标的期货价格冲击 (Forward Shock)</span>
+                <span id="valFwdShock" class="font-mono tabular-nums text-[#F43F5E]">0.0%</span>
+              </div>
+              <input id="sliderFwdShock" type="range" min="-10" max="10" step="0.5" value="0" class="quant-slider" />
+            </div>
+          </div>
+
+          <div class="bg-[#0B0E17] border border-[#1F2A44] rounded-lg p-3 space-y-2">
+            <div class="flex items-center justify-between">
+              <h3 class="text-xs font-semibold text-white">当前到期月等效 SVI 参数</h3>
+              <span id="sviArbBadge" class="px-2 py-0.5 text-[10px] font-semibold rounded bg-emerald-500/15 text-[#10B981] border border-emerald-500/30">无套利通过</span>
+            </div>
+            <div class="text-[10px] font-mono text-slate-400 bg-[#151D2F] px-2.5 py-1.5 rounded border border-[#1F2A44]">
+              w(k) = a + b · [ ρ(k - m) + √((k - m)² + σ²) ]
+            </div>
+            <div class="grid grid-cols-2 gap-1.5 font-mono tabular-nums text-[11px]">
+              <div class="bg-[#151D2F] px-2 py-1.5 rounded border border-[#1F2A44] flex justify-between"><span class="text-slate-400">a</span><span id="sviParamA" class="text-white">--</span></div>
+              <div class="bg-[#151D2F] px-2 py-1.5 rounded border border-[#1F2A44] flex justify-between"><span class="text-slate-400">b</span><span id="sviParamB" class="text-white">--</span></div>
+              <div class="bg-[#151D2F] px-2 py-1.5 rounded border border-[#1F2A44] flex justify-between"><span class="text-slate-400">ρ</span><span id="sviParamRho" class="text-[#F59E0B]">--</span></div>
+              <div class="bg-[#151D2F] px-2 py-1.5 rounded border border-[#1F2A44] flex justify-between"><span class="text-slate-400">m</span><span id="sviParamM" class="text-white">--</span></div>
+              <div class="bg-[#151D2F] px-2 py-1.5 rounded border border-[#1F2A44] flex justify-between col-span-2"><span class="text-slate-400">σ (平滑度)</span><span id="sviParamSigma" class="text-[#38BDF8]">--</span></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- TAB 3: 希腊字母矩阵 -->
+        <div id="tab-greeks" class="hidden space-y-2">
+          <div class="flex items-center justify-between text-[10px] text-slate-400">
+            <span>当前到期月: <strong id="greeksExpiryLabel" class="font-mono text-[#38BDF8]">--</strong></span>
+            <span>点击行在 3D 曲面触发脉冲信标定位</span>
+          </div>
+          <div class="bg-[#0B0E17] border border-[#1F2A44] rounded-lg overflow-hidden">
+            <div class="overflow-x-auto max-h-[420px] overflow-y-auto">
+              <table class="w-full text-right font-mono tabular-nums text-[10px] border-collapse whitespace-nowrap">
+                <thead class="bg-[#151D2F] text-slate-400 sticky top-0 z-10 border-b border-[#1F2A44]">
+                  <tr>
+                    <th class="py-1.5 px-1.5 text-left">行权价</th>
+                    <th class="py-1.5 px-1">K/F</th>
+                    <th class="py-1.5 px-1">实测IV</th>
+                    <th class="py-1.5 px-1">模型IV</th>
+                    <th class="py-1.5 px-1">Delta</th>
+                    <th class="py-1.5 px-1">Gamma</th>
+                    <th class="py-1.5 px-1">Vega</th>
+                    <th class="py-1.5 px-1">Theta</th>
+                    <th class="py-1.5 px-1">Vanna</th>
+                    <th class="py-1.5 px-1">Volga</th>
+                    <th class="py-1.5 px-1.5">C/P OI</th>
+                  </tr>
+                </thead>
+                <tbody id="greeksTableBody" class="divide-y divide-[#1F2A44]/60">
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+      </div>
+    </aside>
+  </main>
+
+  <!-- ==================== 3. 全市场 63 品种选择器弹窗 ==================== -->
+  <div id="commodityPickerModal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-3 sm:p-4">
+    <div class="bg-[#111827] border border-[#3B82F6]/40 rounded-xl w-full max-w-4xl shadow-2xl overflow-hidden flex flex-col max-h-[88vh]">
+      <!-- Picker Header -->
+      <div class="px-4 py-3 bg-[#151D2F] border-b border-[#1F2A44] flex items-center justify-between gap-2">
+        <div class="flex items-center gap-2">
+          <span class="w-2 h-2 rounded-full bg-[#38BDF8] dot-sky"></span>
+          <h2 class="text-sm font-bold text-white">全市场商品期权品种选择器</h2>
+          <span id="pickerTotalPill" class="px-2 py-0.5 rounded-full text-[10px] font-mono bg-blue-500/15 text-[#38BDF8] border border-blue-500/30">63 品种</span>
+          <span id="pickerServerSyncPill" class="hidden px-2 py-0.5 rounded-full text-[10px] font-mono bg-emerald-500/15 text-[#10B981] border border-emerald-500/30">已合并 /api/symbols</span>
+        </div>
+        <button id="btnClosePicker" type="button" class="text-slate-400 hover:text-white p-1 cursor-pointer">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+        </button>
+      </div>
+
+      <!-- Search + Direct Custom Symbol Query -->
+      <div class="p-3 bg-[#0E1424] border-b border-[#1F2A44] space-y-2.5">
+        <div class="flex flex-col sm:flex-row gap-2">
+          <div class="relative flex-1">
+            <svg class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-4.35-4.35M17 11A6 6 0 115 11a6 6 0 0112 0z" />
+            </svg>
+            <input id="pickerSearchInput" type="text" autocomplete="off"
+              placeholder="输入中文名、英文代码或交易所筛选（输入未收录代码按 Enter 可直查）..."
+              class="w-full bg-[#0B0E17] border border-[#1F2A44] focus:border-[#3B82F6] rounded-lg pl-9 pr-20 py-2 text-xs text-white placeholder-slate-500 focus:outline-none font-mono" />
+            <button id="btnClearSearch" type="button" class="hidden absolute right-2 top-1/2 -translate-y-1/2 px-2 py-0.5 text-[10px] rounded bg-slate-800 hover:bg-slate-700 text-slate-300 cursor-pointer">清空</button>
+          </div>
+          <button id="btnDirectQueryCustom" type="button" class="hidden sm:inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-[#3B82F6] hover:bg-blue-500 text-white text-xs font-semibold cursor-pointer transition shrink-0">
+            <span>直查代码</span>
+            <span id="directQueryBadge" class="font-mono bg-white/15 px-1.5 py-0.5 rounded">--</span>
+          </button>
+        </div>
+
+        <!-- Custom Unlisted Symbol Quick Banner -->
+        <div id="customSymbolBanner" class="hidden items-center justify-between gap-2 px-3 py-2 rounded-lg bg-[#151D2F] border border-[#38BDF8]/40 text-xs">
+          <div class="text-slate-300">
+            按 <kbd class="px-1.5 py-0.5 rounded bg-[#0B0E17] border border-[#1F2A44] font-mono text-[10px] text-[#38BDF8]">Enter</kbd> 直接查询自定义品种代码
+            <strong id="customBannerCode" class="font-mono text-white mx-1">--</strong>
+            <span class="text-slate-400 text-[11px]">（本地桥接将自动探测所属交易所）</span>
+          </div>
+          <button id="btnBannerQuery" type="button" class="px-2.5 py-1 rounded-md bg-[#38BDF8] hover:bg-sky-300 text-slate-950 font-semibold text-[11px] cursor-pointer shrink-0">立即直查</button>
+        </div>
+
+        <!-- Exchange & Favorites Quick Tabs -->
+        <div id="pickerTabs" class="flex flex-wrap items-center gap-1.5 text-[11px]">
+          <!-- Populated dynamically -->
+        </div>
+      </div>
+
+      <!-- Commodity Grid Body -->
+      <div class="flex-1 overflow-y-auto p-3 bg-[#0B0E17]">
+        <div id="pickerGrid" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2">
+          <!-- Populated dynamically -->
+        </div>
+        <div id="pickerEmptyState" class="hidden py-10 text-center space-y-2">
+          <div class="text-xs text-slate-400">未在内置目录中找到匹配品种</div>
+          <div class="text-[11px] text-slate-500 font-mono">如为新上市品种代码（1~4 位字母），直接按 Enter 键即可向后端发起直查</div>
+        </div>
+      </div>
+
+      <!-- Picker Footer -->
+      <div class="px-4 py-2 bg-[#151D2F] border-t border-[#1F2A44] flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400">
+        <div class="flex items-center gap-2 font-mono">
+          <span>★ 点击星标可收藏/取消自选（已持久化）</span>
+          <span class="text-slate-600">|</span>
+          <span>ESC 关闭</span>
+        </div>
+        <span id="pickerFooterHint" class="font-mono text-[#38BDF8]">覆盖 DCE · CZCE · SHFE · INE · GFEX</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== 4. 数据源 / 桥接配置与诊断日志弹窗 ==================== -->
+  <div id="configModal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-3 sm:p-4">
+    <div class="bg-[#111827] border border-[#3B82F6]/35 rounded-xl w-full max-w-3xl shadow-2xl overflow-hidden flex flex-col max-h-[92vh]">
+      <div class="flex items-center justify-between px-4 py-3 bg-[#151D2F] border-b border-[#1F2A44]">
+        <h2 class="text-sm font-bold text-white flex items-center gap-2">
+          <span class="w-2 h-2 rounded-full bg-[#38BDF8] dot-sky"></span>
+          数据源路由 · 两段式本地桥接配置与实时诊断日志
+        </h2>
+        <button id="btnCloseModal" type="button" class="text-slate-400 hover:text-white p-1 cursor-pointer">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+        </button>
+      </div>
+
+      <div class="p-4 overflow-y-auto space-y-4 text-xs">
+        <!-- Routing Mode -->
+        <div class="p-3 rounded-lg bg-[#0B0E17] border border-[#1F2A44] space-y-2">
+          <div class="font-semibold text-white">数据路由策略</div>
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            <label class="flex items-center gap-1.5 p-2 rounded-lg bg-[#151D2F] border border-[#1F2A44] cursor-pointer hover:border-[#3B82F6]/60">
+              <input type="radio" name="routeMode" value="auto" class="accent-[#3B82F6]" />
+              <span>自动降级 (A→B→仿真)</span>
+            </label>
+            <label class="flex items-center gap-1.5 p-2 rounded-lg bg-[#151D2F] border border-[#1F2A44] cursor-pointer hover:border-emerald-500/60">
+              <input type="radio" name="routeMode" value="local_only" class="accent-[#10B981]" />
+              <span>仅通道A (本地Python)</span>
+            </label>
+            <label class="flex items-center gap-1.5 p-2 rounded-lg bg-[#151D2F] border border-[#1F2A44] cursor-pointer hover:border-sky-400/60">
+              <input type="radio" name="routeMode" value="jsonp_only" class="accent-[#38BDF8]" />
+              <span>仅通道B (前端JSONP)</span>
+            </label>
+            <label class="flex items-center gap-1.5 p-2 rounded-lg bg-[#151D2F] border border-[#1F2A44] cursor-pointer hover:border-amber-400/60">
+              <input type="radio" name="routeMode" value="sim_only" class="accent-[#F59E0B]" />
+              <span>仅内置SVI仿真</span>
+            </label>
+          </div>
+        </div>
+
+        <!-- Channel A -->
+        <div class="p-3 rounded-lg bg-[#0B0E17] border border-emerald-500/25 space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <span class="font-semibold text-[#10B981] flex items-center gap-1.5">
+              <span class="w-2 h-2 rounded-full bg-[#10B981]"></span>
+              通道 A：本地 Python 桥接服务 (两段式探活)
+            </span>
+            <button id="btnRestoreOrigin" type="button" class="px-2 py-1 rounded bg-[#151D2F] hover:bg-slate-700 text-[#38BDF8] border border-[#1F2A44] text-[11px] cursor-pointer">恢复同源 / 默认</button>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
+            <div class="sm:col-span-6 space-y-1">
+              <label class="text-slate-400 block">Bridge Base URL（同源环境留空或同域即走相对路径）</label>
+              <input id="inputBaseUrl" type="text" placeholder="留空表示同源相对路径，或填 http://127.0.0.1:8765" class="w-full bg-[#151D2F] border border-[#1F2A44] rounded-lg px-2.5 py-1.5 font-mono text-xs text-white focus:outline-none focus:border-[#10B981]" />
+            </div>
+            <div class="sm:col-span-3 space-y-1">
+              <label class="text-slate-400 block">/health 瞬时探活 (ms)</label>
+              <input id="inputHealthTimeout" type="number" min="200" max="5000" step="100" class="w-full bg-[#151D2F] border border-[#1F2A44] rounded-lg px-2.5 py-1.5 font-mono text-xs text-white focus:outline-none focus:border-[#10B981]" />
+            </div>
+            <div class="sm:col-span-3 space-y-1">
+              <label class="text-slate-400 block">/api/surface 拉取 (ms)</label>
+              <input id="inputSurfaceTimeout" type="number" min="2000" max="30000" step="500" class="w-full bg-[#151D2F] border border-[#1F2A44] rounded-lg px-2.5 py-1.5 font-mono text-xs text-white focus:outline-none focus:border-[#10B981]" />
+            </div>
+          </div>
+
+          <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
+            <div class="flex items-center gap-3">
+              <button id="btnTestHealth" type="button" class="px-3 py-1.5 rounded-lg bg-[#10B981] hover:bg-emerald-500 text-slate-950 font-semibold cursor-pointer transition">测试 /health 探活</button>
+              <span id="healthTestResult" class="font-mono text-[11px] text-slate-400">尚未测试</span>
+            </div>
+            <label class="flex items-center gap-1.5 cursor-pointer select-none text-slate-300">
+              <input id="inputNoCacheModal" type="checkbox" class="accent-[#3B82F6] cursor-pointer" />
+              <span>强制穿透后端缓存 (<code class="text-[#38BDF8]">nocache=true</code>)</span>
+            </label>
+          </div>
+        </div>
+
+        <!-- Filter Params -->
+        <div class="p-3 rounded-lg bg-[#0B0E17] border border-[#38BDF8]/25 space-y-2">
+          <div class="font-semibold text-[#38BDF8]">行权价过滤范围 &amp; 前端东财 JSONP 反推参数</div>
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+            <div class="space-y-1">
+              <label class="text-slate-400 block">Moneyness 下限</label>
+              <input id="inputMinM" type="number" step="0.02" min="0.5" max="0.95" class="w-full bg-[#151D2F] border border-[#1F2A44] rounded-lg px-2.5 py-1.5 font-mono text-xs text-white focus:outline-none focus:border-[#38BDF8]" />
+            </div>
+            <div class="space-y-1">
+              <label class="text-slate-400 block">Moneyness 上限</label>
+              <input id="inputMaxM" type="number" step="0.02" min="1.05" max="1.6" class="w-full bg-[#151D2F] border border-[#1F2A44] rounded-lg px-2.5 py-1.5 font-mono text-xs text-white focus:outline-none focus:border-[#38BDF8]" />
+            </div>
+            <div class="space-y-1">
+              <label class="text-slate-400 block">最小 DTE (天)</label>
+              <input id="inputMinDte" type="number" step="1" min="1" max="30" class="w-full bg-[#151D2F] border border-[#1F2A44] rounded-lg px-2.5 py-1.5 font-mono text-xs text-white focus:outline-none focus:border-[#38BDF8]" />
+            </div>
+            <div class="space-y-1">
+              <label class="text-slate-400 block">无风险利率 r</label>
+              <input id="inputRiskFree" type="number" step="0.002" min="0" max="0.1" class="w-full bg-[#151D2F] border border-[#1F2A44] rounded-lg px-2.5 py-1.5 font-mono text-xs text-white focus:outline-none focus:border-[#38BDF8]" />
+            </div>
+          </div>
+        </div>
+
+        <!-- Sync Diagnostic Log Terminal -->
+        <div class="p-3 rounded-lg bg-[#0B0E17] border border-[#3B82F6]/25 space-y-2">
+          <div class="flex items-center justify-between">
+            <span class="font-semibold text-[#38BDF8]">A→B 同步诊断日志终端</span>
+            <button id="btnClearLogs" type="button" class="px-2 py-0.5 rounded bg-[#151D2F] hover:bg-slate-700 text-slate-300 text-[10px] cursor-pointer">清空日志</button>
+          </div>
+          <div id="syncLogPanel" class="bg-[#060911] border border-[#1F2A44] rounded-lg p-2.5 h-40 overflow-y-auto font-mono text-[11px] leading-relaxed space-y-1">
+          </div>
+        </div>
+
+        <!-- Offline JSON Import / Export -->
+        <div class="p-3 rounded-lg bg-[#0B0E17] border border-[#1F2A44] space-y-2">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <span class="font-semibold text-[#F59E0B]">离线 JSON 快照导入 / 模板导出</span>
+            <div class="flex items-center gap-1.5">
+              <button id="btnLoadJsonSample" type="button" class="px-2 py-1 rounded bg-[#151D2F] hover:bg-slate-700 text-slate-200 border border-[#1F2A44] cursor-pointer">填充标准示例</button>
+              <button id="btnExportJson" type="button" class="px-2 py-1 rounded bg-[#151D2F] hover:bg-slate-700 text-[#38BDF8] border border-[#1F2A44] cursor-pointer">导出当前快照</button>
+            </div>
+          </div>
+          <textarea id="textareaJson" rows="4" placeholder="粘贴符合 options_bridge.py 输出协议的 JSON..." class="w-full bg-[#151D2F] border border-[#1F2A44] rounded-lg p-2 font-mono text-[11px] text-slate-200 focus:outline-none focus:border-[#F59E0B]"></textarea>
+          <div class="flex justify-end">
+            <button id="btnImportJson" type="button" class="px-3 py-1.5 rounded-lg bg-[#F59E0B] hover:bg-amber-400 text-slate-950 font-semibold cursor-pointer transition">导入并渲染 JSON 快照</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="px-4 py-2.5 bg-[#151D2F] border-t border-[#1F2A44] flex justify-end gap-2">
+        <button id="btnSaveOnly" type="button" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium cursor-pointer transition">仅保存配置</button>
+        <button id="btnSaveAndSync" type="button" class="px-4 py-1.5 rounded-lg bg-[#3B82F6] hover:bg-blue-500 text-white text-xs font-semibold cursor-pointer transition">保存配置并立即同步</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Non-blocking Toast -->
+  <div id="toastBox" class="hidden fixed bottom-5 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-lg glass-hud border border-[#38BDF8]/40 text-xs font-medium text-white shadow-2xl"></div>
+
+  <!-- ==================== MODULAR QUANT ENGINE ==================== -->
+  <script>
+    /**
+     * =========================================================================
+     * MODULE 0: SyncLogger - Timestamped Color-Coded Diagnostic Terminal
+     * =========================================================================
+     */
+    const SyncLogger = (() => {
+      const logs = [];
+      const LIMIT = 120;
+
+      function stamp() {
+        const d = new Date();
+        return d.toTimeString().split(' ')[0] + '.' + String(d.getMilliseconds()).padStart(3, '0');
+      }
+
+      function add(level, text) {
+        logs.push({ time: stamp(), level, text });
+        if (logs.length > LIMIT) logs.shift();
+        render();
+      }
+
+      function clear() {
+        logs.length = 0;
+        render();
+      }
+
+      function render() {
+        const panel = document.getElementById('syncLogPanel');
+        if (!panel) return;
+        const styles = {
+          info: 'text-slate-300',
+          step: 'text-[#38BDF8]',
+          ok:   'text-[#10B981]',
+          warn: 'text-[#F59E0B]',
+          err:  'text-[#F43F5E]'
+        };
+        panel.innerHTML = logs.map(e => `
+          <div class="flex gap-2">
+            <span class="text-slate-500 shrink-0">[${e.time}]</span>
+            <span class="${styles[e.level] || 'text-slate-300'} break-all">${e.text}</span>
+          </div>
+        `).join('');
+        panel.scrollTop = panel.scrollHeight;
+      }
+
+      return { add, clear, render };
+    })();
+
+    /**
+     * =========================================================================
+     * MODULE 1: SymbolCatalog - Full-Market 63 Commodities + Favorites + /api/symbols Merge
+     * =========================================================================
+     */
+    const SymbolCatalog = (() => {
+      const FAV_STORAGE_KEY = 'iv_surface_favorites_v1';
+
+      // Exchange-level Eastmoney JSONP market codes & display styles
+      const EXCHANGE_META = {
+        DCE:  { name: '大商所',   futMkt: 114, optMkt: 'm:140', badgeCls: 'bg-blue-500/15 text-[#38BDF8] border-blue-500/30' },
+        CZCE: { name: '郑商所',   futMkt: 115, optMkt: 'm:141', badgeCls: 'bg-emerald-500/15 text-[#10B981] border-emerald-500/30' },
+        SHFE: { name: '上期所',   futMkt: 113, optMkt: 'm:151', badgeCls: 'bg-amber-500/15 text-[#F59E0B] border-amber-500/30' },
+        INE:  { name: '能源中心', futMkt: 142, optMkt: 'm:163', badgeCls: 'bg-rose-500/15 text-[#F43F5E] border-rose-500/30' },
+        GFEX: { name: '广期所',   futMkt: 225, optMkt: 'm:226', badgeCls: 'bg-cyan-500/15 text-cyan-300 border-cyan-500/30' },
+        AUTO: { name: '自动探测', futMkt: 114, optMkt: 'm:140', badgeCls: 'bg-slate-700/60 text-slate-300 border-slate-600' }
+      };
+
+      // Exact 63 Full-Market Chinese Commodity Options with calibrated simulation defaults
+      // Format: [code, name, exchange, spot, step, baseIv, hv20, rho, slope]
+      const BUILTIN_ROWS = [
+        // 大商所 (DCE - 20)
+        ['P',  '棕榈油',     'DCE',  8850,  100,  0.220, 19.6, -0.15, -0.008],
+        ['M',  '豆粕',       'DCE',  3020,  50,   0.180, 16.1,  0.14,  0.007],
+        ['Y',  '豆油',       'DCE',  8120,  100,  0.195, 17.4, -0.12, -0.005],
+        ['A',  '豆一',       'DCE',  4150,  50,   0.162, 14.5,  0.10,  0.006],
+        ['B',  '豆二',       'DCE',  3620,  50,   0.175, 15.8,  0.12,  0.005],
+        ['C',  '玉米',       'DCE',  2280,  20,   0.118, 10.4,  0.11,  0.004],
+        ['CS', '玉米淀粉',   'DCE',  2640,  50,   0.132, 11.7,  0.09,  0.004],
+        ['JD', '鸡蛋',       'DCE',  3580,  50,   0.235, 21.2,  0.06, -0.006],
+        ['LH', '生猪',       'DCE',  14850, 200,  0.242, 22.0, -0.10, -0.009],
+        ['I',  '铁矿石',     'DCE',  795,   10,   0.278, 25.4, -0.16, -0.007],
+        ['JM', '焦煤',       'DCE',  1310,  20,   0.292, 26.8, -0.14,  0.008],
+        ['J',  '焦炭',       'DCE',  1890,  50,   0.258, 23.5, -0.13,  0.007],
+        ['L',  '塑料',       'DCE',  8280,  100,  0.145, 13.0, -0.08,  0.004],
+        ['PP', '聚丙烯',     'DCE',  7460,  100,  0.140, 12.6, -0.07,  0.004],
+        ['V',  'PVC',        'DCE',  5420,  100,  0.178, 16.2, -0.09,  0.006],
+        ['EG', '乙二醇',     'DCE',  4680,  50,   0.186, 16.9, -0.11,  0.005],
+        ['EB', '苯乙烯',     'DCE',  8620,  100,  0.218, 19.8, -0.14, -0.006],
+        ['PG', '液化石油气', 'DCE',  4580,  50,   0.245, 22.1, -0.12, -0.008],
+        ['LG', '原木',       'DCE',  825,   10,   0.205, 18.4,  0.08,  0.005],
+        ['BZ', '纯苯',       'DCE',  7350,  100,  0.228, 20.5, -0.13, -0.005],
+
+        // 郑商所 (CZCE - 18)
+        ['SR', '白糖',       'CZCE', 5980,  100,  0.155, 13.8,  0.09, -0.005],
+        ['CF', '棉花',       'CZCE', 14120, 200,  0.165, 14.9,  0.11,  0.005],
+        ['TA', 'PTA',        'CZCE', 5060,  100,  0.194, 17.5, -0.12,  0.004],
+        ['MA', '甲醇',       'CZCE', 2580,  50,   0.206, 18.7, -0.08, -0.004],
+        ['RM', '菜粕',       'CZCE', 2460,  50,   0.238, 21.4,  0.16,  0.006],
+        ['OI', '菜油',       'CZCE', 9250,  100,  0.212, 19.1, -0.11, -0.006],
+        ['PK', '花生',       'CZCE', 8320,  100,  0.168, 15.0,  0.08,  0.004],
+        ['AP', '苹果',       'CZCE', 7680,  100,  0.268, 24.3,  0.12, -0.007],
+        ['CJ', '红枣',       'CZCE', 9650,  200,  0.275, 25.0,  0.15,  0.006],
+        ['SA', '纯碱',       'CZCE', 1530,  20,   0.315, 29.2,  0.20,  0.009],
+        ['FG', '玻璃',       'CZCE', 1320,  20,   0.298, 27.4,  0.16,  0.008],
+        ['UR', '尿素',       'CZCE', 1840,  20,   0.252, 22.9,  0.11, -0.005],
+        ['SH', '烧碱',       'CZCE', 2680,  50,   0.264, 23.8,  0.14, -0.006],
+        ['PX', '对二甲苯',   'CZCE', 7120,  100,  0.198, 17.9, -0.13,  0.004],
+        ['PF', '短纤',       'CZCE', 7040,  100,  0.172, 15.5, -0.10,  0.004],
+        ['PR', '瓶片',       'CZCE', 6280,  100,  0.176, 15.9, -0.11,  0.004],
+        ['SM', '锰硅',       'CZCE', 6320,  100,  0.246, 22.3,  0.14,  0.006],
+        ['SF', '硅铁',       'CZCE', 6450,  100,  0.238, 21.6,  0.13,  0.006],
+
+        // 上期所 (SHFE - 18)
+        ['AU', '沪金',       'SHFE', 638,   8,    0.152, 13.4,  0.25,  0.006],
+        ['AG', '沪银',       'SHFE', 7920,  100,  0.262, 23.9,  0.26,  0.007],
+        ['CU', '沪铜',       'SHFE', 75600, 1000, 0.178, 15.9,  0.06,  0.005],
+        ['AL', '沪铝',       'SHFE', 20450, 200,  0.156, 13.9,  0.08,  0.004],
+        ['ZN', '沪锌',       'SHFE', 24800, 500,  0.205, 18.6,  0.05, -0.004],
+        ['PB', '沪铅',       'SHFE', 17150, 200,  0.168, 15.1,  0.07, -0.003],
+        ['NI', '沪镍',       'SHFE', 128500,2000, 0.254, 23.1,  0.09,  0.006],
+        ['SN', '沪锡',       'SHFE', 256000,4000, 0.268, 24.4,  0.11,  0.005],
+        ['AO', '氧化铝',     'SHFE', 4320,  50,   0.286, 26.1,  0.15, -0.008],
+        ['AD', '铸造铝合金', 'SHFE', 19850, 200,  0.164, 14.7,  0.07,  0.004],
+        ['RB', '螺纹钢',     'SHFE', 3380,  50,   0.204, 18.5, -0.10,  0.006],
+        ['HC', '热轧卷板',   'SHFE', 3520,  50,   0.198, 17.9, -0.09,  0.006],
+        ['RU', '天然橡胶',   'SHFE', 17650, 250,  0.246, 22.1,  0.17,  0.008],
+        ['BR', '丁二烯橡胶', 'SHFE', 14250, 200,  0.265, 24.0,  0.14, -0.006],
+        ['BU', '沥青',       'SHFE', 3560,  50,   0.214, 19.3, -0.15,  0.005],
+        ['FU', '燃料油',     'SHFE', 3180,  50,   0.248, 22.4, -0.20, -0.007],
+        ['SP', '纸浆',       'SHFE', 5880,  100,  0.188, 16.9,  0.08,  0.005],
+        ['OP', '胶版印刷纸', 'SHFE', 4620,  50,   0.165, 14.8,  0.06,  0.004],
+
+        // 能源中心 (INE - 4)
+        ['SC', '原油',       'INE',  548,   10,   0.298, 27.6, -0.26, -0.010],
+        ['NR', '20号胶',     'INE',  14650, 200,  0.242, 21.8,  0.16,  0.007],
+        ['LU', '低硫燃料油', 'INE',  4050,  50,   0.256, 23.2, -0.21, -0.008],
+        ['BC', '国际铜',     'INE',  67200, 1000, 0.180, 16.1,  0.06,  0.005],
+
+        // 广期所 (GFEX - 3)
+        ['LC', '碳酸锂',     'GFEX', 76800, 1000, 0.345, 32.0,  0.15,  0.009],
+        ['SI', '工业硅',     'GFEX', 12450, 200,  0.276, 25.1,  0.12,  0.007],
+        ['PS', '多晶硅',     'GFEX', 42600, 500,  0.318, 29.3,  0.14,  0.008]
+      ];
+
+      const catalogMap = new Map();
+      BUILTIN_ROWS.forEach(r => {
+        const [code, name, exchange, spot, step, baseIv, hv20, rho, slope] = r;
+        const ex = EXCHANGE_META[exchange] || EXCHANGE_META.DCE;
+        catalogMap.set(code, {
+          code, name, exchange,
+          futMkt: ex.futMkt,
+          optMkt: ex.optMkt,
+          spot, step, baseIv, hv20, rho, slope,
+          builtin: true
+        });
+      });
+
+      let serverMergedCount = 0;
+      let favorites = loadFavorites();
+
+      function loadFavorites() {
+        try {
+          const raw = localStorage.getItem(FAV_STORAGE_KEY);
+          if (raw) {
+            const arr = JSON.parse(raw);
+            if (Array.isArray(arr)) return new Set(arr.map(x => String(x).toUpperCase()));
+          }
+        } catch (e) {}
+        return new Set(['P', 'M', 'JM', 'SR', 'SA', 'FG', 'AU', 'AG', 'CU', 'RU', 'SC', 'LC']);
+      }
+
+      function saveFavorites() {
+        try {
+          localStorage.setItem(FAV_STORAGE_KEY, JSON.stringify(Array.from(favorites)));
+        } catch (e) {}
+      }
+
+      function toggleFavorite(code) {
+        const sym = String(code).toUpperCase();
+        if (favorites.has(sym)) favorites.delete(sym);
+        else favorites.add(sym);
+        saveFavorites();
+        return favorites.has(sym);
+      }
+
+      function isFavorite(code) {
+        return favorites.has(String(code).toUpperCase());
+      }
+
+      function get(code) {
+        const sym = String(code || 'P').toUpperCase().trim();
+        if (catalogMap.has(sym)) return catalogMap.get(sym);
+        // Dynamic placeholder metadata for unlisted custom symbols
+        return {
+          code: sym,
+          name: `${sym} (自定义)`,
+          exchange: 'AUTO',
+          futMkt: 114,
+          optMkt: 'm:140',
+          spot: 5000,
+          step: 100,
+          baseIv: 0.22,
+          hv20: 19.5,
+          rho: 0.0,
+          slope: 0.005,
+          builtin: false
+        };
+      }
+
+      function upsertSymbol(symObj) {
+        if (!symObj || !symObj.code) return false;
+        const code = String(symObj.code).toUpperCase().trim();
+        if (!code) return false;
+        const exchange = String(symObj.exchange || 'AUTO').toUpperCase();
+        const ex = EXCHANGE_META[exchange] || EXCHANGE_META.AUTO;
+
+        if (catalogMap.has(code)) {
+          const existing = catalogMap.get(code);
+          if (symObj.name && existing.name.includes('自定义')) existing.name = symObj.name;
+          if (exchange !== 'AUTO' && existing.exchange === 'AUTO') {
+            existing.exchange = exchange;
+            existing.futMkt = ex.futMkt;
+            existing.optMkt = ex.optMkt;
+          }
+          return false;
+        }
+        catalogMap.set(code, {
+          code,
+          name: symObj.name || `${code} 期权`,
+          exchange,
+          futMkt: ex.futMkt,
+          optMkt: ex.optMkt,
+          spot: Number(symObj.spot) || 5000,
+          step: Number(symObj.step) || 100,
+          baseIv: Number(symObj.baseIv) || 0.22,
+          hv20: Number(symObj.hv20) || 19.5,
+          rho: 0.0,
+          slope: 0.005,
+          builtin: false,
+          fromServer: true
+        });
+        return true;
+      }
+
+      function mergeServerPayload(payload) {
+        let added = 0;
+        let items = [];
+        if (Array.isArray(payload)) {
+          items = payload;
+        } else if (payload && Array.isArray(payload.symbols)) {
+          items = payload.symbols;
+        } else if (payload && Array.isArray(payload.data)) {
+          items = payload.data;
+        } else if (payload && typeof payload === 'object') {
+          const mapObj = payload.symbols && typeof payload.symbols === 'object' ? payload.symbols : payload;
+          for (const [k, v] of Object.entries(mapObj)) {
+            if (v && typeof v === 'object') {
+              items.push({ code: k, name: v.name, exchange: v.exchange });
+            }
+          }
+        }
+        for (const it of items) {
+          const code = it.symbol || it.code;
+          if (upsertSymbol({ code, name: it.name, exchange: it.exchange })) {
+            added++;
+          }
+        }
+        serverMergedCount += added;
+        return { totalReceived: items.length, added };
+      }
+
+      function listAll() {
+        return Array.from(catalogMap.values());
+      }
+
+      function getExchangeMeta(ex) {
+        return EXCHANGE_META[String(ex || 'AUTO').toUpperCase()] || EXCHANGE_META.AUTO;
+      }
+
+      function getServerMergedCount() {
+        return serverMergedCount;
+      }
+
+      return {
+        EXCHANGE_META, get, listAll, upsertSymbol, mergeServerPayload,
+        toggleFavorite, isFavorite, getExchangeMeta, getServerMergedCount
+      };
+    })();
+
+    /**
+     * =========================================================================
+     * MODULE 2: Black76 - Pricing, 6 Greeks & Hybrid Newton-Bisection IV Solver
+     * =========================================================================
+     */
+    const Black76 = (() => {
+      const SQRT_2PI = Math.sqrt(2 * Math.PI);
+
+      function normPdf(x) {
+        return Math.exp(-0.5 * x * x) / SQRT_2PI;
+      }
+
+      function normCdf(x) {
+        const sign = x < 0 ? -1 : 1;
+        const absX = Math.abs(x) / Math.SQRT2;
+        const t = 1.0 / (1.0 + 0.3275911 * absX);
+        const y = 1.0 - (((((1.061405429 * t - 1.453152027) * t) + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * Math.exp(-absX * absX);
+        return 0.5 * (1.0 + sign * y);
+      }
+
+      function price(F, K, T, r, sigma, cp) {
+        if (T <= 0 || sigma <= 0) {
+          return Math.max(0, cp === 'C' ? F - K : K - F) * Math.exp(-r * Math.max(0, T));
+        }
+        const sqrtT = Math.sqrt(T);
+        const d1 = (Math.log(F / K) + 0.5 * sigma * sigma * T) / (sigma * sqrtT);
+        const d2 = d1 - sigma * sqrtT;
+        const df = Math.exp(-r * T);
+        return cp === 'C'
+          ? df * (F * normCdf(d1) - K * normCdf(d2))
+          : df * (K * normCdf(-d2) - F * normCdf(-d1));
+      }
+
+      function greeks(F, K, T, r, sigma) {
+        const safeT = Math.max(T, 1 / 3650);
+        const safeSig = Math.max(sigma, 0.005);
+        const sqrtT = Math.sqrt(safeT);
+        const df = Math.exp(-r * safeT);
+
+        const d1 = (Math.log(F / K) + 0.5 * safeSig * safeSig * safeT) / (safeSig * sqrtT);
+        const d2 = d1 - safeSig * sqrtT;
+        const Nd1 = normCdf(d1);
+        const Nd2 = normCdf(d2);
+        const Nmd1 = normCdf(-d1);
+        const Nmd2 = normCdf(-d2);
+        const pdfD1 = normPdf(d1);
+
+        const callPrice = Math.max(0, df * (F * Nd1 - K * Nd2));
+        const putPrice = Math.max(0, df * (K * Nmd2 - F * Nmd1));
+
+        const deltaCall = df * Nd1;
+        const deltaPut = -df * Nmd1;
+        const gamma = (df * pdfD1) / (F * safeSig * sqrtT);
+        const vegaRaw = F * df * pdfD1 * sqrtT;
+        const vega = vegaRaw * 0.01;
+        const thetaAnnual = -(F * df * pdfD1 * safeSig) / (2 * sqrtT) + r * callPrice;
+        const theta = thetaAnnual / 365;
+        const vanna = (-df * pdfD1 * (d2 / safeSig)) * 0.01;
+        const volga = vega * (d1 * d2 / safeSig) * 0.01;
+
+        return { callPrice, putPrice, deltaCall, deltaPut, gamma, vega, theta, vanna, volga };
+      }
+
+      function impliedVolB76(mktPx, F, K, T, r, cp) {
+        if (!Number.isFinite(mktPx) || mktPx <= 0 || F <= 0 || K <= 0 || T <= 1e-4) return null;
+        const df = Math.exp(-r * T);
+        const intrinsic = Math.max(0, cp === 'C' ? F - K : K - F) * df;
+        if (mktPx <= intrinsic + 1e-6) return null;
+
+        let lo = 0.005, hi = 3.0;
+        const fLo = price(F, K, T, r, lo, cp) - mktPx;
+        const fHi = price(F, K, T, r, hi, cp) - mktPx;
+        if (fLo * fHi > 0) return null;
+
+        let sig = 0.25;
+        const sqrtT = Math.sqrt(T);
+        for (let i = 0; i < 12; i++) {
+          const err = price(F, K, T, r, sig, cp) - mktPx;
+          if (Math.abs(err) < 1e-5) return Number(sig.toFixed(6));
+          const d1 = (Math.log(F / K) + 0.5 * sig * sig * T) / (sig * sqrtT);
+          const vegaRaw = F * df * normPdf(d1) * sqrtT;
+          if (vegaRaw < 1e-7) break;
+          const nxt = sig - err / vegaRaw;
+          if (nxt <= lo || nxt >= hi) break;
+          sig = nxt;
+        }
+
+        let a = lo, b = hi;
+        for (let i = 0; i < 45; i++) {
+          const mid = 0.5 * (a + b);
+          const fMid = price(F, K, T, r, mid, cp) - mktPx;
+          if (Math.abs(fMid) < 1e-5 || (b - a) < 1e-5) return Number(mid.toFixed(6));
+          if (fMid < 0) a = mid; else b = mid;
+        }
+        return Number((0.5 * (a + b)).toFixed(6));
+      }
+
+      return { price, greeks, impliedVolB76 };
+    })();
+
+    /**
+     * =========================================================================
+     * MODULE 3: SVIModel - Smooth Arbitrage-Free Raw SVI Fitting & Evaluation
+     * =========================================================================
+     */
+    const SVIModel = (() => {
+      function totalVariance(k, p) {
+        const diff = k - p.m;
+        const w = p.a + p.b * (p.rho * diff + Math.sqrt(diff * diff + p.sigma * p.sigma));
+        return Math.max(w, 1e-5);
+      }
+
+      function impliedVol(k, T, p) {
+        return Math.sqrt(totalVariance(k, p) / Math.max(T, 1 / 365));
+      }
+
+      function checkNoArbitrage(p) {
+        return p.b >= 0 && Math.abs(p.rho) < 0.999 && p.sigma > 0 &&
+          (p.a + p.b * p.sigma * Math.sqrt(1 - p.rho * p.rho)) >= 0 &&
+          (p.b * (1 + Math.abs(p.rho))) <= 4.0;
+      }
+
+      function fitFromStrikes(strikes, F, T) {
+        if (!strikes || strikes.length < 3 || F <= 0) {
+          return { svi: { a: 0.004, b: 0.055, rho: -0.1, m: 0.0, sigma: 0.11 }, rmseBps: 0 };
+        }
+        const pts = strikes.map(s => ({
+          k: Math.log(s.strike / F),
+          iv: s.iv,
+          w: s.iv * s.iv * T
+        })).sort((a, b) => a.k - b.k);
+
+        const evalRaw = (targetK) => {
+          if (targetK <= pts[0].k) return pts[0].w;
+          if (targetK >= pts[pts.length - 1].k) return pts[pts.length - 1].w;
+          for (let i = 0; i < pts.length - 1; i++) {
+            if (targetK >= pts[i].k && targetK <= pts[i + 1].k) {
+              const t = (targetK - pts[i].k) / Math.max(1e-6, pts[i + 1].k - pts[i].k);
+              return pts[i].w + t * (pts[i + 1].w - pts[i].w);
+            }
+          }
+          return pts[Math.floor(pts.length / 2)].w;
+        };
+
+        const w0 = evalRaw(0);
+        const wUp = evalRaw(0.08);
+        const wDn = evalRaw(-0.08);
+        let p = {
+          a: Math.max(0.0002, w0 * 0.72),
+          b: Math.min(0.35, Math.max(0.015, (0.5 * (wUp + wDn) - w0) / 0.045)),
+          rho: Math.max(-0.75, Math.min(0.75, (wUp - wDn) / (0.16 * 0.08 + 1e-4))),
+          m: 0.0,
+          sigma: 0.10
+        };
+
+        const loss = (cand) => {
+          if (!checkNoArbitrage(cand)) return 1e9;
+          let sum = 0;
+          for (let i = 0; i < pts.length; i++) {
+            const ivPred = impliedVol(pts[i].k, T, cand);
+            const d = ivPred - pts[i].iv;
+            sum += d * d;
+          }
+          return sum / pts.length;
+        };
+
+        let bestL = loss(p);
+        const steps = { a: Math.max(0.001, w0 * 0.15), b: 0.04, rho: 0.12, m: 0.025, sigma: 0.04 };
+        const bounds = {
+          a: [-0.05, 0.5],
+          b: [0.002, 0.8],
+          rho: [-0.88, 0.88],
+          m: [-0.15, 0.15],
+          sigma: [0.02, 0.5]
+        };
+
+        for (let iter = 0; iter < 18; iter++) {
+          for (const key of ['a', 'b', 'rho', 'm', 'sigma']) {
+            const st = steps[key];
+            for (const dir of [-1, 1]) {
+              const cand = { ...p, [key]: Math.max(bounds[key][0], Math.min(bounds[key][1], p[key] + dir * st)) };
+              const l = loss(cand);
+              if (l < bestL) {
+                bestL = l;
+                p = cand;
+              }
+            }
+            steps[key] *= 0.82;
+          }
+        }
+
+        const rmseBps = Math.round(Math.sqrt(bestL) * 10000);
+        return { svi: p, rmseBps };
+      }
+
+      return { totalVariance, impliedVol, checkNoArbitrage, fitFromStrikes };
+    })();
+
+    /**
+     * =========================================================================
+     * MODULE 4: DataEngine - Same-Origin Relative URLs + 2-Stage Probe + 3-Tier Engine
+     * =========================================================================
+     */
+    const DataEngine = (() => {
+      const STORAGE_KEY = 'iv_surface_workbench_full63_cfg_v4';
+      let symbolsMergedOnce = false;
+
+      function isSameOriginLocal() {
+        try {
+          return window.location.protocol === 'http:' &&
+            (window.location.hostname === '127.0.0.1' || window.location.hostname === 'localhost');
+        } catch (e) {
+          return false;
+        }
+      }
+
+      function getDefaultBaseUrl() {
+        // Use empty string (relative path /health, /api/surface, /api/symbols) when served from localhost/127.0.0.1
+        return isSameOriginLocal() ? '' : 'http://127.0.0.1:8765';
+      }
+
+      function resolveEndpoint(baseUrl, path) {
+        const cleanBase = String(baseUrl || '').trim().replace(/\/+$/, '');
+        if (!cleanBase || (isSameOriginLocal() && cleanBase === window.location.origin)) {
+          return path; // Relative path for same-origin
+        }
+        return `${cleanBase}${path}`;
+      }
+
+      function isUsingRelativeSameOrigin(baseUrl) {
+        const cleanBase = String(baseUrl || '').trim().replace(/\/+$/, '');
+        return isSameOriginLocal() && (!cleanBase || cleanBase === window.location.origin);
+      }
+
+      function getDefaultConfig() {
+        return {
+          symbol: 'P',
+          routeMode: 'auto',
+          baseUrl: getDefaultBaseUrl(),
+          healthTimeoutMs: 800,
+          surfaceTimeoutMs: 12000,
+          jsonpTimeoutMs: 7000,
+          nocache: false,
+          minMoneyness: 0.72,
+          maxMoneyness: 1.28,
+          minDte: 3,
+          riskFreeRate: 0.018
+        };
+      }
+
+      function loadConfig() {
+        const defaults = getDefaultConfig();
+        try {
+          const raw = localStorage.getItem(STORAGE_KEY);
+          if (raw) {
+            const parsed = JSON.parse(raw);
+            const merged = { ...defaults, ...parsed };
+            if (isSameOriginLocal() && (merged.baseUrl === 'http://127.0.0.1:8765' || merged.baseUrl === window.location.origin)) {
+              merged.baseUrl = '';
+            }
+            return merged;
+          }
+        } catch (e) {}
+        return defaults;
+      }
+
+      function saveConfig(cfg) {
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(cfg));
+        } catch (e) {}
+      }
+
+      function fetchJsonp(url, cbParam = 'cb', timeoutMs = 7000) {
+        return new Promise((resolve, reject) => {
+          const cbName = '__opt_jsonp_' + Date.now() + '_' + Math.floor(Math.random() * 1e6);
+          const script = document.createElement('script');
+          let settled = false;
+
+          const cleanup = () => {
+            if (script.parentNode) script.parentNode.removeChild(script);
+            try { delete window[cbName]; } catch (e) { window[cbName] = undefined; }
+          };
+
+          const timer = setTimeout(() => {
+            if (settled) return;
+            settled = true;
+            cleanup();
+            reject(new Error(`JSONP 超时 (${timeoutMs}ms)`));
+          }, timeoutMs);
+
+          window[cbName] = (data) => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timer);
+            cleanup();
+            resolve(data);
+          };
+
+          script.onerror = () => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timer);
+            cleanup();
+            reject(new Error('JSONP 脚本加载失败'));
+          };
+
+          const sep = url.includes('?') ? '&' : '?';
+          script.src = `${url}${sep}${cbParam}=${cbName}`;
+          script.async = true;
+          document.head.appendChild(script);
+        });
+      }
+
+      function normalizeYymm(yymm) {
+        const s = String(yymm || '').replace(/\D/g, '');
+        if (s.length === 4) return s;
+        if (s.length === 3) {
+          const curYr = new Date().getFullYear();
+          const decade = Math.floor(curYr / 10) * 10;
+          let candYr = decade + parseInt(s[0], 10);
+          if (candYr < curYr - 1) candYr += 10;
+          return String(candYr % 100).padStart(2, '0') + s.slice(1);
+        }
+        return s;
+      }
+
+      function parseOptionCode(code, symbol) {
+        const clean = String(code || '').toUpperCase().replace(/-/g, '').trim();
+        const m = clean.match(new RegExp(`^${symbol}(\\d{3,4})([CP])(\\d+(?:\\.\\d+)?)$`));
+        if (!m) return null;
+        return { yymm: normalizeYymm(m[1]), cp: m[2], strike: parseFloat(m[3]) };
+      }
+
+      function estimateDte(yymm, exchange) {
+        const yr = 2000 + parseInt(yymm.slice(0, 2), 10);
+        const mo = parseInt(yymm.slice(2, 4), 10);
+        const expMo = mo > 1 ? mo - 1 : 12;
+        const expYr = mo > 1 ? yr : yr - 1;
+        const expDay = exchange === 'CZCE' ? 5 : (exchange === 'SHFE' ? 22 : (exchange === 'INE' ? 13 : 7));
+        const expDate = new Date(expYr, expMo - 1, expDay);
+        return Math.max(1, Math.ceil((expDate.getTime() - Date.now()) / 86400000));
+      }
+
+      function inferForwardPutCallParity(rows, T, r) {
+        const cands = [];
+        for (const x of rows) {
+          if (x.callPx > 0 && x.putPx > 0 && x.strike > 0) {
+            const fSyn = x.strike + (x.callPx - x.putPx) * Math.exp(r * T);
+            if (fSyn > 0) cands.push({ diff: Math.abs(x.callPx - x.putPx), fSyn });
+          }
+        }
+        if (cands.length === 0) return null;
+        cands.sort((a, b) => a.diff - b.diff);
+        const top = cands.slice(0, 3).map(c => c.fSyn).sort((a, b) => a - b);
+        return Number(top[Math.floor(top.length / 2)].toFixed(2));
+      }
+
+      function normalizeDataset(raw, metaInfo) {
+        const sym = String(raw.symbol || 'P').toUpperCase();
+        const catMeta = SymbolCatalog.get(sym);
+        const r = Number(raw.riskFreeRate ?? 0.018);
+
+        // If server returned a verified name/exchange for a custom symbol, enrich catalog
+        if (raw.name || raw.exchange) {
+          SymbolCatalog.upsertSymbol({ code: sym, name: raw.name, exchange: raw.exchange });
+        }
+
+        const expiries = (raw.expiries || [])
+          .filter(e => e && Number(e.forward) > 0 && Number(e.dte) >= 1)
+          .sort((a, b) => Number(a.dte) - Number(b.dte))
+          .map(e => {
+            const dte = Math.round(Number(e.dte));
+            const T = dte / 365;
+            const forward = Number(e.forward);
+            const strikes = (e.strikes || [])
+              .filter(s => s && Number.isFinite(Number(s.strike)) && Number.isFinite(Number(s.iv)))
+              .map(s => {
+                let ivVal = Number(s.iv);
+                if (ivVal > 3.0) ivVal = ivVal / 100;
+                return {
+                  strike: Number(s.strike),
+                  iv: ivVal,
+                  callOI: Math.max(0, Math.round(Number(s.callOI ?? s.callOi ?? 0))),
+                  putOI: Math.max(0, Math.round(Number(s.putOI ?? s.putOi ?? 0))),
+                  vol: Math.max(0, Math.round(Number(s.vol ?? 0)))
+                };
+              })
+              .filter(s => s.iv > 0.005 && s.iv < 3.0)
+              .sort((a, b) => a.strike - b.strike);
+
+            const fitted = SVIModel.fitFromStrikes(strikes, forward, T);
+            const svi = e.svi || fitted.svi;
+            const atmIv = SVIModel.impliedVol(0, T, svi) * 100;
+
+            return {
+              contract: String(e.contract || `${sym}${dte}D`),
+              dte,
+              forward,
+              forwardSource: e.forwardSource || metaInfo.defaultForwardSource || 'svi_synthetic',
+              strikes,
+              svi,
+              rmseBps: fitted.rmseBps,
+              atmIv
+            };
+          })
+          .filter(e => e.strikes.length >= 3);
+
+        if (expiries.length === 0) {
+          throw new Error('标准化后未获得有效到期月与行权价数据');
+        }
+
+        const mainExp = expiries[0];
+        let callWall = mainExp.forward * 1.05, putWall = mainExp.forward * 0.95;
+        let maxC = -1, maxP = -1;
+        mainExp.strikes.forEach(s => {
+          if (s.callOI > maxC) { maxC = s.callOI; callWall = s.strike; }
+          if (s.putOI > maxP) { maxP = s.putOI; putWall = s.strike; }
+        });
+
+        const totalPoints = expiries.reduce((acc, e) => acc + e.strikes.length, 0);
+
+        return {
+          symbol: sym,
+          name: raw.name || catMeta.name,
+          exchange: raw.exchange || catMeta.exchange,
+          riskFreeRate: r,
+          hv20: Number(raw.hv20) || catMeta.hv20,
+          channel: metaInfo.channel,
+          dataSource: raw.dataSource || metaInfo.dataSource,
+          akshareVersion: raw.akshareVersion || metaInfo.akshareVersion || null,
+          cached: Boolean(raw.cached),
+          healthMs: metaInfo.healthMs ?? null,
+          surfaceMs: metaInfo.surfaceMs ?? null,
+          backendElapsedMs: raw.elapsedMs ?? null,
+          timestamp: new Date(),
+          callWall: Math.round(callWall),
+          putWall: Math.round(putWall),
+          totalPoints,
+          expiries
+        };
+      }
+
+      /**
+       * Async merge server /api/symbols when Channel A connects
+       */
+      async function syncServerSymbols(baseUrl, onMerged) {
+        if (symbolsMergedOnce) return;
+        const url = resolveEndpoint(baseUrl, '/api/symbols');
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 3000);
+        try {
+          const res = await fetch(url, { method: 'GET', cache: 'no-store', signal: controller.signal });
+          if (!res.ok) return;
+          const json = await res.json();
+          const info = SymbolCatalog.mergeServerPayload(json);
+          symbolsMergedOnce = true;
+          SyncLogger.add('ok', `✓ [目录同步] 已拉取 ${url} (服务端 ${info.totalReceived} 品种，新增合并 ${info.added} 个)`);
+          if (typeof onMerged === 'function') onMerged(info);
+        } catch (e) {
+          // Optional endpoint; silently skip if backend doesn't expose /api/symbols yet
+        } finally {
+          clearTimeout(timer);
+        }
+      }
+
+      /**
+       * STAGE 1: Instant /health Probe (default 800ms)
+       */
+      async function probeHealth(baseUrl, timeoutMs = 800) {
+        const url = resolveEndpoint(baseUrl, '/health');
+        const msLimit = Math.max(200, Number(timeoutMs) || 800);
+        SyncLogger.add('step', `[Stage 1] 瞬时探活 GET ${url} (上限 ${msLimit}ms)...`);
+
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), msLimit);
+        const t0 = performance.now();
+
+        try {
+          const res = await fetch(url, { method: 'GET', cache: 'no-store', signal: controller.signal });
+          const healthMs = Math.round(performance.now() - t0);
+          if (!res.ok) throw new Error(`HTTP ${res.status} ${res.statusText}`);
+          const json = await res.json();
+          if (!json || json.status !== 'ok') throw new Error(`健康检查响应异常`);
+          SyncLogger.add('ok', `✓ [Stage 1 通过] 探活 ${healthMs}ms | engine=${json.engine || 'python'} | ver=${json.akshareVersion || 'unknown'}`);
+          return { ok: true, healthMs, data: json };
+        } catch (err) {
+          const healthMs = Math.round(performance.now() - t0);
+          const reason = err.name === 'AbortError' ? `探活超时 (>${msLimit}ms)` : err.message;
+          SyncLogger.add('warn', `× [Stage 1 失败] ${reason} (${healthMs}ms) — 立即终止通道 A`);
+          return { ok: false, healthMs, error: reason };
+        } finally {
+          clearTimeout(timer);
+        }
+      }
+
+      /**
+       * STAGE 2: Generous /api/surface Fetch (default 12000ms)
+       */
+      async function fetchChannelA(symbol, cfg, onSymbolsMerged) {
+        const probe = await probeHealth(cfg.baseUrl, cfg.healthTimeoutMs);
+        if (!probe.ok) {
+          const e = new Error(probe.error);
+          e.healthMs = probe.healthMs;
+          throw e;
+        }
+
+        // Fire-and-forget async /api/symbols merge
+        syncServerSymbols(cfg.baseUrl, onSymbolsMerged);
+
+        const surfaceLimit = Math.max(2000, Number(cfg.surfaceTimeoutMs) || 12000);
+        const url = resolveEndpoint(
+          cfg.baseUrl,
+          `/api/surface?symbol=${encodeURIComponent(symbol)}&nocache=${cfg.nocache ? 'true' : 'false'}`
+        );
+        SyncLogger.add('step', `[Stage 2] 拉取曲面 GET ${url} (上限 ${surfaceLimit}ms)...`);
+
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), surfaceLimit);
+        const t0 = performance.now();
+
+        try {
+          const res = await fetch(url, { method: 'GET', cache: 'no-store', signal: controller.signal });
+          const surfaceMs = Math.round(performance.now() - t0);
+          if (!res.ok) {
+            let detail = `HTTP ${res.status}`;
+            try {
+              const errBody = await res.json();
+              if (errBody && errBody.detail) detail += `: ${errBody.detail}`;
+            } catch (_) {}
+            throw new Error(detail);
+          }
+          const json = await res.json();
+          if (!json || !Array.isArray(json.expiries) || json.expiries.length === 0) {
+            throw new Error('后端返回空 expiries 数组');
+          }
+
+          const ds = normalizeDataset(json, {
+            channel: 'CHANNEL_A',
+            dataSource: json.dataSource || 'akshare_sina_tquote',
+            akshareVersion: json.akshareVersion || probe.data.akshareVersion || 'unknown',
+            healthMs: probe.healthMs,
+            surfaceMs,
+            defaultForwardSource: 'akshare_futures'
+          });
+
+          const futCount = ds.expiries.filter(e => e.forwardSource === 'akshare_futures').length;
+          const parCount = ds.expiries.filter(e => e.forwardSource === 'put_call_parity').length;
+          SyncLogger.add(
+            'ok',
+            `✓ [Stage 2 完成] ${ds.symbol} | ${ds.dataSource} | 探活 ${ds.healthMs}ms / 拉数 ${ds.surfaceMs}ms | ` +
+            `${ds.expiries.length}到期月 (${futCount} futures / ${parCount} parity) · ${ds.totalPoints}有效点`
+          );
+          return ds;
+        } catch (err) {
+          const surfaceMs = Math.round(performance.now() - t0);
+          const reason = err.name === 'AbortError' ? `拉数超时 (>${surfaceLimit}ms)` : err.message;
+          SyncLogger.add('err', `× [Stage 2 失败] ${reason} (${surfaceMs}ms)`);
+          throw new Error(reason);
+        } finally {
+          clearTimeout(timer);
+        }
+      }
+
+      /**
+       * Multi-page Eastmoney JSONP fetcher (handles Eastmoney 100-row page cap smoothly)
+       */
+      async function fetchEastmoneyOptionsPaged(optMkt, timeoutMs) {
+        const makeUrl = (pn) =>
+          `https://push2.eastmoney.com/api/qt/clist/get?pn=${pn}&pz=100&po=1&np=1&fltt=2&invt=2&fid=f5&fs=${optMkt}&fields=f2,f5,f12,f14,f18,f28,f161,f162`;
+
+        const p1 = await fetchJsonp(makeUrl(1), 'cb', timeoutMs);
+        const total = Number(p1 && p1.data && p1.data.total) || 0;
+        const extract = (res) => {
+          const d = res && res.data && res.data.diff;
+          return !d ? [] : (Array.isArray(d) ? d : Object.values(d));
+        };
+        let allRows = extract(p1);
+
+        if (total > allRows.length && allRows.length > 0) {
+          const maxPages = Math.min(Math.ceil(total / 100), 16);
+          const promises = [];
+          for (let pn = 2; pn <= maxPages; pn++) {
+            promises.push(fetchJsonp(makeUrl(pn), 'cb', timeoutMs).then(extract).catch(() => []));
+          }
+          const rest = await Promise.all(promises);
+          rest.forEach(chunk => { allRows = allRows.concat(chunk); });
+        }
+        return allRows;
+      }
+
+      /**
+       * CHANNEL B: Pure-Frontend Eastmoney JSONP (covers all 63 symbols via 5-exchange mapping)
+       */
+      async function fetchChannelB(symbol, cfg, priorHealthMs = null) {
+        const meta = SymbolCatalog.get(symbol);
+        const t0 = performance.now();
+        const futUrlPrimary = `https://futsseapi.eastmoney.com/list/${meta.futMkt}?pageSize=2000&field=dm,name,p,zjsj`;
+        const futUrlBackup = `https://push2.eastmoney.com/api/qt/clist/get?pn=1&pz=200&po=1&np=1&fltt=2&invt=2&fid=f5&fs=m:${meta.futMkt}&fields=f2,f12,f18`;
+
+        SyncLogger.add('step', `[通道 B] 纯前端东财 JSONP (${meta.exchange}: ${meta.futMkt} / ${meta.optMkt}) 并发拉取 ${symbol}...`);
+
+        const [futRes, optRows] = await Promise.all([
+          fetchJsonp(futUrlPrimary, 'callback', cfg.jsonpTimeoutMs).catch(() => fetchJsonp(futUrlBackup, 'cb', cfg.jsonpTimeoutMs)),
+          fetchEastmoneyOptionsPaged(meta.optMkt, cfg.jsonpTimeoutMs)
+        ]);
+
+        // Parse Futures Map
+        const futMap = {};
+        const futRe = new RegExp(`^${symbol}(\\d{3,4})$`);
+        const rawFutList = (futRes && Array.isArray(futRes.list))
+          ? futRes.list.map(x => ({ dm: x.dm, p: x.p, zjsj: x.zjsj }))
+          : ((futRes && futRes.data && futRes.data.diff)
+              ? (Array.isArray(futRes.data.diff) ? futRes.data.diff : Object.values(futRes.data.diff))
+                  .map(x => ({ dm: x.f12, p: x.f2, zjsj: x.f18 }))
+              : []);
+
+        for (const r of rawFutList) {
+          const dm = String(r.dm || '').toUpperCase().trim();
+          const m = dm.match(futRe);
+          if (!m) continue;
+          const yymm = normalizeYymm(m[1]);
+          const px = (typeof r.p === 'number' && r.p > 0) ? r.p : ((typeof r.zjsj === 'number' && r.zjsj > 0) ? r.zjsj : null);
+          if (px !== null) futMap[yymm] = px;
+        }
+
+        // Parse Options & Stitch OTM
+        const grouped = {};
+        for (const item of optRows) {
+          const parsed = parseOptionCode(item.f12, symbol);
+          if (!parsed) continue;
+          const px = (typeof item.f2 === 'number' && item.f2 > 0) ? item.f2 : ((typeof item.f18 === 'number' && item.f18 > 0) ? item.f18 : null);
+          if (px === null) continue;
+          const dte = (typeof item.f162 === 'number' && item.f162 >= 1 && item.f162 <= 600)
+            ? Math.round(item.f162)
+            : estimateDte(parsed.yymm, meta.exchange);
+
+          if (!grouped[parsed.yymm]) grouped[parsed.yymm] = new Map();
+          const strikeMap = grouped[parsed.yymm];
+          if (!strikeMap.has(parsed.strike)) {
+            strikeMap.set(parsed.strike, { strike: parsed.strike, callPx: 0, putPx: 0, callOI: 0, putOI: 0, vol: 0, dtes: [] });
+          }
+          const slot = strikeMap.get(parsed.strike);
+          slot.dtes.push(dte);
+          slot.vol += typeof item.f5 === 'number' ? item.f5 : 0;
+          if (parsed.cp === 'C') {
+            slot.callPx = px;
+            slot.callOI = typeof item.f28 === 'number' ? item.f28 : 0;
+          } else {
+            slot.putPx = px;
+            slot.putOI = typeof item.f28 === 'number' ? item.f28 : 0;
+          }
+        }
+
+        const r = Number(cfg.riskFreeRate) || 0.018;
+        const minM = Number(cfg.minMoneyness) || 0.72;
+        const maxM = Number(cfg.maxMoneyness) || 1.28;
+        const minDte = Number(cfg.minDte) || 3;
+
+        const expiriesOut = [];
+        for (const yymm of Object.keys(grouped).sort()) {
+          const rows = Array.from(grouped[yymm].values());
+          const allDtes = rows.flatMap(x => x.dtes).sort((a, b) => a - b);
+          const dte = allDtes[Math.floor(allDtes.length / 2)] || estimateDte(yymm, meta.exchange);
+          if (dte < minDte) continue;
+          const T = dte / 365;
+
+          let F = futMap[yymm];
+          let forwardSource = 'eastmoney_futures';
+          if (!F || F <= 0) {
+            F = inferForwardPutCallParity(rows, T, r);
+            forwardSource = 'put_call_parity';
+          }
+          if (!F || F <= 0) continue;
+
+          const validStrikes = [];
+          for (const row of rows.sort((a, b) => a.strike - b.strike)) {
+            const m = row.strike / F;
+            if (m < minM || m > maxM) continue;
+            const iv = row.strike >= F
+              ? (row.callPx > 0 ? Black76.impliedVolB76(row.callPx, F, row.strike, T, r, 'C') : null)
+              : (row.putPx > 0 ? Black76.impliedVolB76(row.putPx, F, row.strike, T, r, 'P') : null);
+            if (iv !== null && iv > 0.02 && iv < 2.2) {
+              validStrikes.push({
+                strike: row.strike,
+                callOI: row.callOI,
+                putOI: row.putOI,
+                vol: row.vol,
+                iv
+              });
+            }
+          }
+
+          if (validStrikes.length >= 4) {
+            expiriesOut.push({
+              contract: `${symbol}${yymm}`,
+              dte,
+              forward: Number(F.toFixed(2)),
+              forwardSource,
+              strikes: validStrikes
+            });
+          }
+        }
+
+        if (expiriesOut.length === 0) {
+          throw new Error(`东财 JSONP 扫描 ${optRows.length} 条合约后未匹配到 ${symbol} 足够有效 OTM 隐波点`);
+        }
+
+        const surfaceMs = Math.round(performance.now() - t0);
+        const ds = normalizeDataset({
+          symbol,
+          name: meta.name,
+          exchange: meta.exchange,
+          riskFreeRate: r,
+          dataSource: 'eastmoney_jsonp',
+          expiries: expiriesOut.slice(0, 6)
+        }, {
+          channel: 'CHANNEL_B',
+          dataSource: 'eastmoney_jsonp',
+          healthMs: priorHealthMs,
+          surfaceMs,
+          defaultForwardSource: 'eastmoney_futures'
+        });
+
+        SyncLogger.add('ok', `✓ [通道 B 成功] 东财 JSONP 反推完成: ${ds.expiries.length}到期月 · ${ds.totalPoints}有效点 (${surfaceMs}ms)`);
+        return ds;
+      }
+
+      /**
+       * CHANNEL C: Built-in Commodity-Calibrated SVI Simulation Engine
+       */
+      function buildSimFallback(symbol, priorHealthMs = null, jitter = false) {
+        const t0 = performance.now();
+        const meta = SymbolCatalog.get(symbol);
+        const spot = Math.round(meta.spot * (jitter ? (1 + (Math.random() - 0.5) * 0.012) : 1));
+        const dtes = [21, 50, 84, 120, 176];
+        const now = new Date();
+
+        const expiries = dtes.map((dte, idx) => {
+          const dt = new Date(now.getTime() + (dte + 22) * 86400000);
+          const yymm = String(dt.getFullYear()).slice(-2) + String(dt.getMonth() + 1).padStart(2, '0');
+          const forward = Number((spot * (1 + meta.slope * idx)).toFixed(meta.step < 10 ? 1 : 0));
+          const T = dte / 365;
+
+          const termIv = meta.baseIv * (1 - Math.sign(meta.slope || 1) * 0.025 * idx) * (jitter ? (1 + (Math.random() - 0.5) * 0.03) : 1);
+          const b = 0.038 + 0.012 * idx;
+          const sigma = 0.095 + 0.012 * idx;
+          const rho = Math.max(-0.8, Math.min(0.8, meta.rho * (1 - 0.07 * idx)));
+          const a = Math.max(0.0005, termIv * termIv * T - b * sigma);
+          const svi = { a, b, rho, m: 0.0, sigma };
+
+          const baseK = Math.round(forward / meta.step) * meta.step;
+          const strikes = [];
+          for (let i = -6; i <= 6; i++) {
+            const K = baseK + i * meta.step;
+            if (K <= 0) continue;
+            const k = Math.log(K / forward);
+            const microNoise = Math.sin((i + 1.3) * (idx + 2.1)) * 0.0032;
+            const iv = Math.max(0.03, SVIModel.impliedVol(k, T, svi) + microNoise);
+            const callOI = Math.round(850 + 6100 * Math.exp(-0.4 * Math.pow(i - 3, 2)));
+            const putOI = Math.round(800 + 5500 * Math.exp(-0.4 * Math.pow(i + 3, 2)));
+            strikes.push({ strike: K, iv: Number(iv.toFixed(5)), callOI, putOI, vol: Math.round((callOI + putOI) * 0.3) });
+          }
+
+          return {
+            contract: `${symbol}${yymm}`,
+            dte,
+            forward,
+            forwardSource: 'svi_synthetic',
+            strikes
+          };
+        });
+
+        const surfaceMs = Math.max(1, Math.round(performance.now() - t0));
+        return normalizeDataset({
+          symbol,
+          name: meta.name,
+          exchange: meta.exchange,
+          riskFreeRate: 0.018,
+          dataSource: 'svi_simulation',
+          expiries
+        }, {
+          channel: 'CHANNEL_C',
+          dataSource: 'svi_simulation',
+          healthMs: priorHealthMs,
+          surfaceMs,
+          defaultForwardSource: 'svi_synthetic'
+        });
+      }
+
+      async function sync(symbol, cfg, onSymbolsMerged) {
+        const meta = SymbolCatalog.get(symbol);
+        SyncLogger.add('info', `══════ 同步 ${meta.code} (${meta.name} · ${meta.exchange}) | 路由=${cfg.routeMode} ══════`);
+
+        if (cfg.routeMode === 'sim_only') {
+          const ds = buildSimFallback(meta.code, null, true);
+          SyncLogger.add('ok', `✓ [内置仿真] 生成 ${ds.expiries.length} 到期月 SVI 曲面 (${ds.surfaceMs}ms)`);
+          return ds;
+        }
+
+        if (cfg.routeMode === 'local_only') {
+          try {
+            return await fetchChannelA(meta.code, cfg, onSymbolsMerged);
+          } catch (err) {
+            SyncLogger.add('err', `! 仅通道 A 模式失败 (${err.message})，切换内置 SVI 仿真防止白屏`);
+            return buildSimFallback(meta.code, err.healthMs ?? null, false);
+          }
+        }
+
+        if (cfg.routeMode === 'jsonp_only') {
+          try {
+            return await fetchChannelB(meta.code, cfg, null);
+          } catch (err) {
+            SyncLogger.add('err', `! 仅通道 B 模式失败 (${err.message})，切换内置 SVI 仿真防止白屏`);
+            return buildSimFallback(meta.code, null, false);
+          }
+        }
+
+        // AUTO: Channel A -> Channel B -> Channel C
+        let lastHealthMs = null;
+        try {
+          return await fetchChannelA(meta.code, cfg, onSymbolsMerged);
+        } catch (errA) {
+          lastHealthMs = errA.healthMs ?? null;
+          SyncLogger.add('step', `↳ 通道 A 不可用，自动降级至通道 B (前端东财 JSONP)...`);
+          try {
+            return await fetchChannelB(meta.code, cfg, lastHealthMs);
+          } catch (errB) {
+            SyncLogger.add('err', `× 通道 B 失败 (${errB.message})，启用内置 SVI 仿真引擎兜底`);
+            return buildSimFallback(meta.code, lastHealthMs, false);
+          }
+        }
+      }
+
+      return {
+        isSameOriginLocal, isUsingRelativeSameOrigin, getDefaultBaseUrl,
+        loadConfig, saveConfig, probeHealth, sync, normalizeDataset, buildSimFallback
+      };
+    })();
+
+    /**
+     * =========================================================================
+     * MODULE 5: Surface3D - Three.js r128 + OrbitControls (with built-in fallback)
+     * =========================================================================
+     */
+    const Surface3D = (() => {
+      let container, scene, camera, renderer, controls, raycaster;
+      let dynamicGroup, beaconGroup, beaconHalo, hoverMarker;
+      let surfaceMesh = null, wireframeMesh = null, atmSpineLine = null, scatterGroup = null, oiBarsGroup = null;
+      let gridData = null, hoverCallback = null, animClock = 0;
+      let usingNativeOrbit = false;
+      let isPointerDragging = false;
+
+      const SIZE_X = 11.4;
+      const SIZE_Z = 9.0;
+      const MAX_H = 5.2;
+
+      // Fallback spherical camera state if CDN OrbitControls is blocked
+      const fallbackCam = {
+        theta: -0.66, phi: 1.04, radius: 17.8,
+        target: new THREE.Vector3(0, 1.45, 0),
+        dragging: false, panning: false, lastX: 0, lastY: 0, pinchDist: 0
+      };
+
+      function updateFallbackCamera() {
+        if (!camera) return;
+        const sinPhi = Math.sin(fallbackCam.phi);
+        camera.position.set(
+          fallbackCam.target.x + fallbackCam.radius * sinPhi * Math.sin(fallbackCam.theta),
+          fallbackCam.target.y + fallbackCam.radius * Math.cos(fallbackCam.phi),
+          fallbackCam.target.z + fallbackCam.radius * sinPhi * Math.cos(fallbackCam.theta)
+        );
+        camera.lookAt(fallbackCam.target);
+      }
+
+      function init(domEl, onHover) {
+        container = domEl;
+        hoverCallback = onHover;
+
+        try {
+          scene = new THREE.Scene();
+          scene.background = new THREE.Color('#0B0E17');
+
+          camera = new THREE.PerspectiveCamera(42, Math.max(1, container.clientWidth) / Math.max(1, container.clientHeight), 0.1, 200);
+          camera.position.set(-9.5, 9.2, 12.2);
+
+          renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+          renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+          renderer.setSize(container.clientWidth, container.clientHeight);
+          container.innerHTML = '';
+          container.appendChild(renderer.domElement);
+
+          // Initialize official Three.js OrbitControls if available, else smooth fallback
+          if (typeof THREE.OrbitControls === 'function') {
+            controls = new THREE.OrbitControls(camera, renderer.domElement);
+            controls.enableDamping = true;
+            controls.dampingFactor = 0.08;
+            controls.enablePan = true;
+            controls.minDistance = 7.5;
+            controls.maxDistance = 36;
+            controls.maxPolarAngle = Math.PI / 2 - 0.03;
+            controls.target.set(0, 1.45, 0);
+            controls.addEventListener('start', () => { isPointerDragging = true; });
+            controls.addEventListener('end', () => { isPointerDragging = false; });
+            controls.update();
+            usingNativeOrbit = true;
+          } else {
+            updateFallbackCamera();
+            bindFallbackControls();
+          }
+
+          // Studio Quantitative Lighting
+          scene.add(new THREE.AmbientLight(0xffffff, 0.74));
+          const keyLight = new THREE.DirectionalLight(0x93c5fd, 0.78);
+          keyLight.position.set(12, 18, 12);
+          scene.add(keyLight);
+          const rimLight = new THREE.DirectionalLight(0x38bdf8, 0.40);
+          rimLight.position.set(-12, 9, -10);
+          scene.add(rimLight);
+
+          // Floor grid & subtle wireframe axes cage
+          const floorGrid = new THREE.GridHelper(13, 13, 0x1e3a8a, 0x15223d);
+          floorGrid.position.y = -0.02;
+          scene.add(floorGrid);
+
+          const boxPts = [
+            [-SIZE_X/2, 0, -SIZE_Z/2], [SIZE_X/2, 0, -SIZE_Z/2],
+            [SIZE_X/2, 0, -SIZE_Z/2], [SIZE_X/2, MAX_H + 0.5, -SIZE_Z/2],
+            [-SIZE_X/2, 0, -SIZE_Z/2], [-SIZE_X/2, MAX_H + 0.5, -SIZE_Z/2],
+            [-SIZE_X/2, MAX_H + 0.5, -SIZE_Z/2], [SIZE_X/2, MAX_H + 0.5, -SIZE_Z/2],
+            [-SIZE_X/2, 0, SIZE_Z/2], [-SIZE_X/2, 0, -SIZE_Z/2],
+            [-SIZE_X/2, MAX_H + 0.5, SIZE_Z/2], [-SIZE_X/2, MAX_H + 0.5, -SIZE_Z/2],
+            [-SIZE_X/2, 0, SIZE_Z/2], [-SIZE_X/2, MAX_H + 0.5, SIZE_Z/2]
+          ];
+          const boxGeo = new THREE.BufferGeometry().setFromPoints(boxPts.map(p => new THREE.Vector3(p[0], p[1], p[2])));
+          scene.add(new THREE.LineSegments(boxGeo, new THREE.LineBasicMaterial({ color: 0x1f2a44, transparent: true, opacity: 0.9 })));
+
+          dynamicGroup = new THREE.Group();
+          scene.add(dynamicGroup);
+
+          hoverMarker = new THREE.Mesh(
+            new THREE.SphereGeometry(0.16, 16, 16),
+            new THREE.MeshBasicMaterial({ color: 0x38bdf8 })
+          );
+          hoverMarker.visible = false;
+          scene.add(hoverMarker);
+
+          // Pulsing 3D Beacon
+          beaconGroup = new THREE.Group();
+          const beaconCore = new THREE.Mesh(
+            new THREE.SphereGeometry(0.22, 16, 16),
+            new THREE.MeshBasicMaterial({ color: 0xf59e0b })
+          );
+          beaconHalo = new THREE.Mesh(
+            new THREE.RingGeometry(0.28, 0.45, 24),
+            new THREE.MeshBasicMaterial({ color: 0x38bdf8, side: THREE.DoubleSide, transparent: true, opacity: 0.85 })
+          );
+          beaconHalo.rotation.x = -Math.PI / 2;
+          const pillarGeo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, -6, 0)]);
+          const pillar = new THREE.Line(pillarGeo, new THREE.LineBasicMaterial({ color: 0xf59e0b, transparent: true, opacity: 0.78 }));
+          beaconGroup.add(beaconCore, beaconHalo, pillar);
+          beaconGroup.visible = false;
+          scene.add(beaconGroup);
+
+          raycaster = new THREE.Raycaster();
+          bindRaycaster();
+          animate();
+        } catch (err) {
+          container.innerHTML = `<div class="h-full flex items-center justify-center p-6 text-center text-xs font-mono text-[#F43F5E]">WebGL 3D 视口初始化失败: ${err.message}</div>`;
+        }
+      }
+
+      function bindFallbackControls() {
+        const el = renderer.domElement;
+        el.addEventListener('contextmenu', e => e.preventDefault());
+        el.addEventListener('mousedown', e => {
+          if (e.button === 0) fallbackCam.dragging = true;
+          else if (e.button === 2) fallbackCam.panning = true;
+          isPointerDragging = true;
+          fallbackCam.lastX = e.clientX;
+          fallbackCam.lastY = e.clientY;
+        });
+        window.addEventListener('mouseup', () => {
+          fallbackCam.dragging = false;
+          fallbackCam.panning = false;
+          isPointerDragging = false;
+        });
+        window.addEventListener('mousemove', e => {
+          if (fallbackCam.dragging) {
+            fallbackCam.theta -= (e.clientX - fallbackCam.lastX) * 0.0075;
+            fallbackCam.phi = Math.max(0.12, Math.min(Math.PI / 2 - 0.04, fallbackCam.phi - (e.clientY - fallbackCam.lastY) * 0.0075));
+            fallbackCam.lastX = e.clientX; fallbackCam.lastY = e.clientY;
+            updateFallbackCamera();
+          } else if (fallbackCam.panning) {
+            fallbackCam.target.x -= (e.clientX - fallbackCam.lastX) * 0.015;
+            fallbackCam.target.y += (e.clientY - fallbackCam.lastY) * 0.015;
+            fallbackCam.lastX = e.clientX; fallbackCam.lastY = e.clientY;
+            updateFallbackCamera();
+          }
+        });
+        el.addEventListener('wheel', e => {
+          e.preventDefault();
+          fallbackCam.radius = Math.max(7.5, Math.min(34, fallbackCam.radius + e.deltaY * 0.012));
+          updateFallbackCamera();
+        }, { passive: false });
+      }
+
+      function bindRaycaster() {
+        const el = renderer.domElement;
+        el.addEventListener('mousemove', e => {
+          if (isPointerDragging || !surfaceMesh || !gridData) return;
+          const rect = el.getBoundingClientRect();
+          const mouse = new THREE.Vector2(
+            ((e.clientX - rect.left) / rect.width) * 2 - 1,
+            -((e.clientY - rect.top) / rect.height) * 2 + 1
+          );
+          raycaster.setFromCamera(mouse, camera);
+          const hits = raycaster.intersectObject(surfaceMesh);
+          if (hits.length > 0) {
+            const p = hits[0].point;
+            hoverMarker.position.copy(p);
+            hoverMarker.visible = true;
+            const nx = gridData.matrix[0].length;
+            const nz = gridData.matrix.length;
+            const ix = Math.max(0, Math.min(nx - 1, Math.round(((p.x / SIZE_X) + 0.5) * (nx - 1))));
+            const iz = Math.max(0, Math.min(nz - 1, Math.round(((p.z / SIZE_Z) + 0.5) * (nz - 1))));
+            if (hoverCallback) hoverCallback(gridData.matrix[iz][ix], e.clientX - rect.left, e.clientY - rect.top);
+          } else {
+            hoverMarker.visible = false;
+            if (hoverCallback) hoverCallback(null, 0, 0);
+          }
+        });
+        el.addEventListener('mouseleave', () => {
+          if (hoverMarker) hoverMarker.visible = false;
+          if (hoverCallback) hoverCallback(null, 0, 0);
+        });
+      }
+
+      function setCameraPreset(preset) {
+        if (usingNativeOrbit && controls) {
+          controls.target.set(0, 1.45, 0);
+          if (preset === 'smile') camera.position.set(0, 5.5, 17.0);
+          else if (preset === 'term') camera.position.set(-17.0, 5.5, 0);
+          else if (preset === 'top') camera.position.set(0, 19.5, 2.2);
+          else camera.position.set(-9.5, 9.2, 12.2);
+          controls.update();
+          return;
+        }
+        fallbackCam.target.set(0, 1.45, 0);
+        if (preset === 'smile') { fallbackCam.theta = 0.0; fallbackCam.phi = 1.32; fallbackCam.radius = 17.5; }
+        else if (preset === 'term') { fallbackCam.theta = -Math.PI / 2; fallbackCam.phi = 1.32; fallbackCam.radius = 17.5; }
+        else if (preset === 'top') { fallbackCam.theta = 0.0; fallbackCam.phi = 0.14; fallbackCam.radius = 19.0; }
+        else { fallbackCam.theta = -0.66; fallbackCam.phi = 1.04; fallbackCam.radius = 17.8; }
+        updateFallbackCamera();
+      }
+
+      function disposeGroup(group) {
+        if (!group) return;
+        while (group.children.length > 0) {
+          const child = group.children[0];
+          group.remove(child);
+          child.traverse(obj => {
+            if (obj.geometry) obj.geometry.dispose();
+            if (obj.material) {
+              if (Array.isArray(obj.material)) obj.material.forEach(m => { if (m.map) m.map.dispose(); m.dispose(); });
+              else { if (obj.material.map) obj.material.map.dispose(); obj.material.dispose(); }
+            }
+          });
+        }
+      }
+
+      function valueToColor(t) {
+        const c = new THREE.Color();
+        const x = Math.max(0, Math.min(1, t));
+        if (x < 0.25) c.lerpColors(new THREE.Color('#3B82F6'), new THREE.Color('#38BDF8'), x / 0.25);
+        else if (x < 0.5) c.lerpColors(new THREE.Color('#38BDF8'), new THREE.Color('#10B981'), (x - 0.25) / 0.25);
+        else if (x < 0.75) c.lerpColors(new THREE.Color('#10B981'), new THREE.Color('#F59E0B'), (x - 0.5) / 0.25);
+        else c.lerpColors(new THREE.Color('#F59E0B'), new THREE.Color('#F43F5E'), (x - 0.75) / 0.25);
+        return c;
+      }
+
+      function makeSprite(text, color = '#94A3B8', scale = 1.0) {
+        const canvas = document.createElement('canvas');
+        canvas.width = 256; canvas.height = 64;
+        const ctx = canvas.getContext('2d');
+        ctx.font = 'bold 24px ui-monospace, Menlo, Consolas, monospace';
+        ctx.fillStyle = color;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(text, 128, 32);
+        const tex = new THREE.CanvasTexture(canvas);
+        const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false });
+        const sp = new THREE.Sprite(mat);
+        sp.scale.set(scale * 2.2, scale * 0.55, 1);
+        return sp;
+      }
+
+      function renderSurface(matrix, meta, scatterPoints, oiBars, overlays) {
+        if (!scene || !dynamicGroup) return;
+        disposeGroup(dynamicGroup);
+        gridData = { matrix, meta };
+
+        const nx = matrix[0].length;
+        const nz = matrix.length;
+        const { minVal, maxVal, minDte, maxDte, xAxis } = meta;
+        const range = Math.max(maxVal - minVal, 1e-6);
+
+        const geo = new THREE.BufferGeometry();
+        const positions = [], colors = [], indices = [];
+
+        for (let iz = 0; iz < nz; iz++) {
+          const zPos = ((iz / (nz - 1)) - 0.5) * SIZE_Z;
+          for (let ix = 0; ix < nx; ix++) {
+            const xPos = ((ix / (nx - 1)) - 0.5) * SIZE_X;
+            const pt = matrix[iz][ix];
+            const t = (pt.zValue - minVal) / range;
+            const yPos = 0.55 + t * MAX_H;
+            positions.push(xPos, yPos, zPos);
+            const col = valueToColor(t);
+            colors.push(col.r, col.g, col.b);
+            pt.worldPos = new THREE.Vector3(xPos, yPos, zPos);
+          }
+        }
+
+        for (let iz = 0; iz < nz - 1; iz++) {
+          for (let ix = 0; ix < nx - 1; ix++) {
+            const a = iz * nx + ix;
+            const b = a + 1;
+            const c = a + nx;
+            const d = c + 1;
+            indices.push(a, c, b, b, c, d);
+          }
+        }
+
+        geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+        geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+        geo.setIndex(indices);
+        geo.computeVertexNormals();
+
+        surfaceMesh = new THREE.Mesh(geo, new THREE.MeshPhongMaterial({
+          vertexColors: true, side: THREE.DoubleSide, shininess: 32, transparent: true, opacity: 0.90
+        }));
+        dynamicGroup.add(surfaceMesh);
+
+        wireframeMesh = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({
+          color: 0x93c5fd, wireframe: true, transparent: true, opacity: 0.16
+        }));
+        wireframeMesh.visible = overlays.wireframe;
+        dynamicGroup.add(wireframeMesh);
+
+        // ATM Spine
+        const atmIx = Math.floor(nx / 2);
+        const spinePts = [];
+        for (let iz = 0; iz < nz; iz++) {
+          const p = matrix[iz][atmIx].worldPos;
+          spinePts.push(new THREE.Vector3(p.x, p.y + 0.08, p.z));
+        }
+        atmSpineLine = new THREE.Line(
+          new THREE.BufferGeometry().setFromPoints(spinePts),
+          new THREE.LineBasicMaterial({ color: 0x38bdf8 })
+        );
+        atmSpineLine.visible = overlays.atmSpine;
+        dynamicGroup.add(atmSpineLine);
+
+        // Real OTM Residual Scatter (<30bp emerald, <80bp amber, >=80bp rose)
+        scatterGroup = new THREE.Group();
+        const dteSpan = Math.max(1, maxDte - minDte);
+        const sphereGeo = new THREE.SphereGeometry(0.115, 10, 10);
+        const matTight = new THREE.MeshBasicMaterial({ color: 0x10b981 });
+        const matMod = new THREE.MeshBasicMaterial({ color: 0xf59e0b });
+        const matWide = new THREE.MeshBasicMaterial({ color: 0xf43f5e });
+
+        (scatterPoints || []).forEach(sp => {
+          const xNorm = (sp.moneyness - 0.85) / 0.30;
+          if (xNorm < -0.02 || xNorm > 1.02) return;
+          const zNorm = (sp.dte - minDte) / dteSpan;
+          const t = (sp.zValue - minVal) / range;
+          const absRes = Math.abs(sp.residBps);
+          const mat = absRes < 30 ? matTight : (absRes < 80 ? matMod : matWide);
+          const m = new THREE.Mesh(sphereGeo, mat);
+          m.position.set(
+            (xNorm - 0.5) * SIZE_X,
+            0.55 + Math.max(0, Math.min(1.12, t)) * MAX_H + 0.06,
+            (zNorm - 0.5) * SIZE_Z
+          );
+          scatterGroup.add(m);
+        });
+        scatterGroup.visible = overlays.realScatter;
+        dynamicGroup.add(scatterGroup);
+
+        // 3D Base-Plane Call / Put OI Wall Pillars
+        oiBarsGroup = new THREE.Group();
+        const maxOi = Math.max(...(oiBars || []).map(b => Math.max(b.callOI, b.putOI)), 1);
+        const barCallMat = new THREE.MeshBasicMaterial({ color: 0xf43f5e, transparent: true, opacity: 0.78 });
+        const barPutMat = new THREE.MeshBasicMaterial({ color: 0x10b981, transparent: true, opacity: 0.78 });
+
+        (oiBars || []).forEach(b => {
+          const xNorm = (b.moneyness - 0.85) / 0.30;
+          if (xNorm < 0 || xNorm > 1) return;
+          const zNorm = (b.dte - minDte) / dteSpan;
+          const xPos = (xNorm - 0.5) * SIZE_X;
+          const zPos = (zNorm - 0.5) * SIZE_Z;
+
+          const ch = (b.callOI / maxOi) * 1.35;
+          if (ch > 0.03) {
+            const cm = new THREE.Mesh(new THREE.BoxGeometry(0.14, ch, 0.14), barCallMat);
+            cm.position.set(xPos + 0.08, ch / 2, zPos);
+            oiBarsGroup.add(cm);
+          }
+          const ph = (b.putOI / maxOi) * 1.35;
+          if (ph > 0.03) {
+            const pm = new THREE.Mesh(new THREE.BoxGeometry(0.14, ph, 0.14), barPutMat);
+            pm.position.set(xPos - 0.08, ph / 2, zPos);
+            oiBarsGroup.add(pm);
+          }
+        });
+        oiBarsGroup.visible = overlays.oiBars;
+        dynamicGroup.add(oiBarsGroup);
+
+        // Axis Labels & Ticks
+        const xTitle = xAxis === 'moneyness' ? 'Moneyness (K/F)' : (xAxis === 'delta' ? 'Call Delta' : 'Strike (K)');
+        const spX = makeSprite(xTitle, '#38BDF8', 1.05);
+        spX.position.set(0, 0.08, SIZE_Z / 2 + 1.35);
+        dynamicGroup.add(spX);
+
+        const spZ = makeSprite('DTE (Days)', '#94A3B8', 1.05);
+        spZ.position.set(SIZE_X / 2 + 1.55, 0.08, 0);
+        dynamicGroup.add(spZ);
+
+        [0, Math.floor(nx / 2), nx - 1].forEach(ix => {
+          const pt = matrix[0][ix];
+          let lbl = pt.moneyness.toFixed(2);
+          if (xAxis === 'delta') lbl = pt.deltaCall.toFixed(2) + 'Δ';
+          else if (xAxis === 'strike') lbl = Math.round(pt.strike).toString();
+          const sp = makeSprite(lbl, '#CBD5E1', 0.8);
+          sp.position.set(pt.worldPos.x, 0.06, SIZE_Z / 2 + 0.65);
+          dynamicGroup.add(sp);
+        });
+
+        [0, Math.floor(nz / 2), nz - 1].forEach(iz => {
+          const pt = matrix[iz][nx - 1];
+          const sp = makeSprite(Math.round(pt.dte) + 'D', '#CBD5E1', 0.8);
+          sp.position.set(SIZE_X / 2 + 0.72, 0.06, pt.worldPos.z);
+          dynamicGroup.add(sp);
+        });
+
+        if (beaconGroup) beaconGroup.visible = false;
+      }
+
+      function setOverlays(overlays) {
+        if (wireframeMesh) wireframeMesh.visible = overlays.wireframe;
+        if (atmSpineLine) atmSpineLine.visible = overlays.atmSpine;
+        if (scatterGroup) scatterGroup.visible = overlays.realScatter;
+        if (oiBarsGroup) oiBarsGroup.visible = overlays.oiBars;
+      }
+
+      function focusBeacon(strike, dte) {
+        if (!gridData || !beaconGroup) return;
+        let best = null, minD = Infinity;
+        for (const row of gridData.matrix) {
+          for (const pt of row) {
+            const d = Math.abs(pt.strike - strike) / Math.max(1, strike) + Math.abs(pt.dte - dte) / 120;
+            if (d < minD) { minD = d; best = pt; }
+          }
+        }
+        if (best && best.worldPos) {
+          beaconGroup.position.copy(best.worldPos);
+          beaconGroup.position.y += 0.14;
+          beaconGroup.visible = true;
+        }
+      }
+
+      function resize() {
+        if (!container || !renderer || !camera) return;
+        const w = container.clientWidth, h = container.clientHeight;
+        if (w <= 0 || h <= 0) return;
+        camera.aspect = w / h;
+        camera.updateProjectionMatrix();
+        renderer.setSize(w, h);
+      }
+
+      function animate() {
+        requestAnimationFrame(animate);
+        animClock += 0.05;
+        if (usingNativeOrbit && controls) controls.update();
+        if (beaconGroup && beaconGroup.visible && beaconHalo) {
+          const s = 1 + 0.45 * Math.sin(animClock * 2.2);
+          beaconHalo.scale.set(s, s, 1);
+          beaconHalo.material.opacity = 0.85 - 0.45 * ((Math.sin(animClock * 2.2) + 1) / 2);
+        }
+        if (renderer && scene && camera) renderer.render(scene, camera);
+      }
+
+      return { init, renderSurface, setOverlays, setCameraPreset, focusBeacon, resize };
+    })();
+
+    /**
+     * =========================================================================
+     * MODULE 6: Charts2D - Crisp High-DPI HTML5 Canvas Analytics
+     * =========================================================================
+     */
+    const Charts2D = (() => {
+      function prep(canvas) {
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        const rect = canvas.parentElement.getBoundingClientRect();
+        const w = Math.max(rect.width, 120);
+        const h = Math.max(rect.height, 80);
+        canvas.width = Math.round(w * dpr);
+        canvas.height = Math.round(h * dpr);
+        const ctx = canvas.getContext('2d');
+        ctx.scale(dpr, dpr);
+        ctx.clearRect(0, 0, w, h);
+        return { ctx, w, h };
+      }
+
+      function drawSmile(canvas, curvePts, realPts) {
+        const { ctx, w, h } = prep(canvas);
+        const pad = { l: 38, r: 10, t: 10, b: 20 };
+        const pw = w - pad.l - pad.r, ph = h - pad.t - pad.b;
+
+        const allIv = [...curvePts.map(p => p.iv), ...realPts.map(p => p.iv)];
+        let minY = Math.max(0, Math.min(...allIv) - 2);
+        let maxY = Math.max(...allIv) + 2;
+        if (maxY - minY < 4) { minY = Math.max(0, minY - 2); maxY += 2; }
+
+        ctx.strokeStyle = 'rgba(31, 42, 68, 0.9)';
+        ctx.lineWidth = 1;
+        ctx.font = '10px ui-monospace, Menlo, monospace';
+        ctx.fillStyle = '#94A3B8';
+        for (let i = 0; i <= 3; i++) {
+          const y = pad.t + (ph * i) / 3;
+          ctx.beginPath(); ctx.moveTo(pad.l, y); ctx.lineTo(w - pad.r, y); ctx.stroke();
+          ctx.fillText((maxY - ((maxY - minY) * i) / 3).toFixed(1) + '%', 2, y + 3);
+        }
+
+        const atmX = pad.l + pw * 0.5;
+        ctx.strokeStyle = 'rgba(148, 163, 184, 0.45)';
+        ctx.setLineDash([3, 3]);
+        ctx.beginPath(); ctx.moveTo(atmX, pad.t); ctx.lineTo(atmX, h - pad.b); ctx.stroke();
+        ctx.setLineDash([]);
+
+        ctx.fillStyle = '#94A3B8';
+        ctx.fillText('0.85', pad.l, h - 5);
+        ctx.fillText('1.00', atmX - 11, h - 5);
+        ctx.fillText('1.15', w - pad.r - 24, h - 5);
+
+        ctx.strokeStyle = '#38BDF8';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        curvePts.forEach((p, idx) => {
+          const x = pad.l + ((p.m - 0.85) / 0.30) * pw;
+          const y = pad.t + (1 - (p.iv - minY) / (maxY - minY)) * ph;
+          if (idx === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+        });
+        ctx.stroke();
+
+        realPts.forEach(p => {
+          if (p.m < 0.85 || p.m > 1.15) return;
+          const x = pad.l + ((p.m - 0.85) / 0.30) * pw;
+          const y = pad.t + (1 - (p.iv - minY) / (maxY - minY)) * ph;
+          ctx.fillStyle = '#F59E0B';
+          ctx.beginPath(); ctx.arc(x, y, 3.1, 0, Math.PI * 2); ctx.fill();
+        });
+      }
+
+      function drawTerm(canvas, termPts, hv20) {
+        const { ctx, w, h } = prep(canvas);
+        const pad = { l: 38, r: 16, t: 10, b: 20 };
+        const pw = w - pad.l - pad.r, ph = h - pad.t - pad.b;
+
+        const vals = [...termPts.map(p => p.iv), hv20];
+        let minY = Math.max(0, Math.min(...vals) - 2.5);
+        let maxY = Math.max(...vals) + 2.5;
+        if (maxY - minY < 4) { minY = Math.max(0, minY - 2); maxY += 2; }
+
+        ctx.strokeStyle = 'rgba(31, 42, 68, 0.9)';
+        ctx.font = '10px ui-monospace, Menlo, monospace';
+        ctx.fillStyle = '#94A3B8';
+        for (let i = 0; i <= 3; i++) {
+          const y = pad.t + (ph * i) / 3;
+          ctx.beginPath(); ctx.moveTo(pad.l, y); ctx.lineTo(w - pad.r, y); ctx.stroke();
+          ctx.fillText((maxY - ((maxY - minY) * i) / 3).toFixed(1) + '%', 2, y + 3);
+        }
+
+        const hvY = pad.t + (1 - (hv20 - minY) / (maxY - minY)) * ph;
+        ctx.strokeStyle = 'rgba(245, 158, 11, 0.82)';
+        ctx.setLineDash([4, 3]);
+        ctx.lineWidth = 1.5;
+        ctx.beginPath(); ctx.moveTo(pad.l, hvY); ctx.lineTo(w - pad.r, hvY); ctx.stroke();
+        ctx.setLineDash([]);
+
+        const denom = Math.max(1, termPts.length - 1);
+        ctx.strokeStyle = '#3B82F6';
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        termPts.forEach((p, i) => {
+          const x = pad.l + (i / denom) * pw;
+          const y = pad.t + (1 - (p.iv - minY) / (maxY - minY)) * ph;
+          if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+        });
+        ctx.stroke();
+
+        termPts.forEach((p, i) => {
+          const x = pad.l + (i / denom) * pw;
+          const y = pad.t + (1 - (p.iv - minY) / (maxY - minY)) * ph;
+          ctx.fillStyle = p.active ? '#38BDF8' : '#3B82F6';
+          ctx.beginPath(); ctx.arc(x, y, p.active ? 4.2 : 3.2, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = p.active ? '#38BDF8' : '#94A3B8';
+          ctx.fillText(p.dte + 'd', x - 9, h - 5);
+        });
+      }
+
+      function drawOi(canvas, strikes, callWall, putWall) {
+        const { ctx, w, h } = prep(canvas);
+        const list = strikes.slice(0, 14);
+        if (list.length === 0) return;
+
+        const pad = { l: 48, r: 10, t: 4, b: 4 };
+        const pw = w - pad.l - pad.r, ph = h - pad.t - pad.b;
+        const maxOi = Math.max(...list.map(s => Math.max(s.callOI, s.putOI)), 1);
+        const rowH = ph / list.length;
+
+        ctx.font = '10px ui-monospace, Menlo, monospace';
+        list.forEach((s, idx) => {
+          const y = pad.t + idx * rowH;
+          const isCW = Math.round(s.strike) === Math.round(callWall);
+          const isPW = Math.round(s.strike) === Math.round(putWall);
+
+          ctx.fillStyle = isCW ? '#F43F5E' : (isPW ? '#10B981' : '#94A3B8');
+          ctx.fillText(Math.round(s.strike).toString(), 4, y + rowH * 0.72);
+
+          const cw = (s.callOI / maxOi) * pw;
+          ctx.fillStyle = isCW ? '#F43F5E' : 'rgba(244, 63, 94, 0.56)';
+          ctx.fillRect(pad.l, y + 1, cw, Math.max(2, rowH * 0.38));
+
+          const pwBar = (s.putOI / maxOi) * pw;
+          ctx.fillStyle = isPW ? '#10B981' : 'rgba(16, 185, 129, 0.56)';
+          ctx.fillRect(pad.l, y + rowH * 0.46 + 1, pwBar, Math.max(2, rowH * 0.38));
+        });
+      }
+
+      return { drawSmile, drawTerm, drawOi };
+    })();
+
+    /**
+     * =========================================================================
+     * MODULE 7: CommodityPickerUI - Searchable 63-Symbol + Favorites + Direct Query
+     * =========================================================================
+     */
+    const CommodityPickerUI = (() => {
+      let activeTab = 'ALL'; // 'ALL' | 'FAV' | 'DCE' | 'CZCE' | 'SHFE' | 'INE' | 'GFEX'
+      let searchText = '';
+      let onSelectCallback = null;
+      let getCurrentSymbol = () => 'P';
+
+      function updateTriggerButton(symbolCode) {
+        const meta = SymbolCatalog.get(symbolCode);
+        const exMeta = SymbolCatalog.getExchangeMeta(meta.exchange);
+        document.getElementById('pickerCurCode').textContent = meta.code;
+        document.getElementById('pickerCurName').textContent = meta.name;
+        const exEl = document.getElementById('pickerCurEx');
+        exEl.textContent = meta.exchange;
+        exEl.className = `px-1.5 py-0.5 rounded text-[10px] font-mono font-semibold border ${exMeta.badgeCls}`;
+        document.getElementById('pickerCatalogCount').textContent = `${SymbolCatalog.listAll().length}品种`;
+      }
+
+      function renderTabs() {
+        const all = SymbolCatalog.listAll();
+        const counts = {
+          ALL: all.length,
+          FAV: all.filter(c => SymbolCatalog.isFavorite(c.code)).length,
+          DCE: all.filter(c => c.exchange === 'DCE').length,
+          CZCE: all.filter(c => c.exchange === 'CZCE').length,
+          SHFE: all.filter(c => c.exchange === 'SHFE').length,
+          INE: all.filter(c => c.exchange === 'INE').length,
+          GFEX: all.filter(c => c.exchange === 'GFEX').length
+        };
+
+        const tabDefs = [
+          { key: 'ALL',  label: `全部 (${counts.ALL})` },
+          { key: 'FAV',  label: `★ 常用自选 (${counts.FAV})` },
+          { key: 'DCE',  label: `DCE 大商所 (${counts.DCE})` },
+          { key: 'CZCE', label: `CZCE 郑商所 (${counts.CZCE})` },
+          { key: 'SHFE', label: `SHFE 上期所 (${counts.SHFE})` },
+          { key: 'INE',  label: `INE 能源 (${counts.INE})` },
+          { key: 'GFEX', label: `GFEX 广期 (${counts.GFEX})` }
+        ];
+
+        const container = document.getElementById('pickerTabs');
+        container.innerHTML = tabDefs.map(t => {
+          const isAct = activeTab === t.key;
+          return `
+            <button data-ptab="${t.key}" type="button" class="px-2.5 py-1 rounded-lg font-medium transition cursor-pointer border ${
+              isAct
+                ? 'bg-[#3B82F6] text-white border-[#3B82F6] shadow-sm shadow-blue-500/30'
+                : 'bg-[#151D2F] text-slate-300 border-[#1F2A44] hover:border-[#3B82F6]/50 hover:text-white'
+            }">${t.label}</button>
+          `;
+        }).join('');
+
+        container.querySelectorAll('button').forEach(btn => {
+          btn.addEventListener('click', () => {
+            activeTab = btn.dataset.ptab;
+            renderTabs();
+            renderGrid();
+          });
+        });
+
+        document.getElementById('pickerTotalPill').textContent = `${all.length} 品种`;
+        const merged = SymbolCatalog.getServerMergedCount();
+        const syncPill = document.getElementById('pickerServerSyncPill');
+        if (merged > 0) {
+          syncPill.textContent = `已合并 /api/symbols (+${merged})`;
+          syncPill.classList.remove('hidden');
+        }
+      }
+
+      function getFilteredList() {
+        const all = SymbolCatalog.listAll();
+        const q = searchText.trim().toLowerCase();
+
+        return all.filter(item => {
+          if (activeTab === 'FAV' && !SymbolCatalog.isFavorite(item.code)) return false;
+          if (activeTab !== 'ALL' && activeTab !== 'FAV' && item.exchange !== activeTab) return false;
+          if (!q) return true;
+          const exMeta = SymbolCatalog.getExchangeMeta(item.exchange);
+          return (
+            item.code.toLowerCase().includes(q) ||
+            item.name.toLowerCase().includes(q) ||
+            item.exchange.toLowerCase().includes(q) ||
+            exMeta.name.includes(q)
+          );
+        });
+      }
+
+      function updateCustomCodePrompt() {
+        const raw = searchText.trim().toUpperCase();
+        const isCodeShape = /^[A-Z]{1,4}$/.test(raw);
+        const exactExists = SymbolCatalog.listAll().some(c => c.code === raw);
+        const showCustom = isCodeShape && !exactExists;
+
+        const btnDirect = document.getElementById('btnDirectQueryCustom');
+        const banner = document.getElementById('customSymbolBanner');
+        document.getElementById('btnClearSearch').classList.toggle('hidden', !searchText);
+
+        if (showCustom) {
+          document.getElementById('directQueryBadge').textContent = raw;
+          document.getElementById('customBannerCode').textContent = raw;
+          btnDirect.classList.remove('hidden');
+          btnDirect.classList.add('inline-flex');
+          banner.classList.remove('hidden');
+          banner.classList.add('flex');
+        } else {
+          btnDirect.classList.add('hidden');
+          btnDirect.classList.remove('inline-flex');
+          banner.classList.add('hidden');
+          banner.classList.remove('flex');
+        }
+      }
+
+      function renderGrid() {
+        updateCustomCodePrompt();
+        const list = getFilteredList();
+        const curCode = getCurrentSymbol();
+        const grid = document.getElementById('pickerGrid');
+        const empty = document.getElementById('pickerEmptyState');
+
+        if (list.length === 0) {
+          grid.innerHTML = '';
+          empty.classList.remove('hidden');
+          return;
+        }
+        empty.classList.add('hidden');
+
+        grid.innerHTML = list.map(item => {
+          const isCur = item.code === curCode;
+          const isFav = SymbolCatalog.isFavorite(item.code);
+          const exMeta = SymbolCatalog.getExchangeMeta(item.exchange);
+          return `
+            <div data-pickcode="${item.code}" class="group relative rounded-lg p-2.5 border transition cursor-pointer flex items-center justify-between gap-2 ${
+              isCur
+                ? 'bg-[#3B82F6]/20 border-[#38BDF8] shadow-md shadow-blue-500/10'
+                : 'bg-[#151D2F]/80 border-[#1F2A44] hover:border-[#3B82F6]/60 hover:bg-[#151D2F]'
+            }">
+              <div class="min-w-0">
+                <div class="flex items-center gap-1.5">
+                  <span class="font-mono font-bold text-xs ${isCur ? 'text-[#38BDF8]' : 'text-white'}">${item.code}</span>
+                  <span class="px-1.5 py-0.5 rounded text-[9px] font-mono border ${exMeta.badgeCls}">${item.exchange}</span>
+                </div>
+                <div class="text-xs text-slate-300 truncate mt-1">${item.name}</div>
+              </div>
+              <button data-favcode="${item.code}" type="button" title="${isFav ? '取消自选' : '加入常用自选'}"
+                class="p-1.5 rounded-md hover:bg-slate-800/80 transition cursor-pointer shrink-0 ${isFav ? 'text-[#F59E0B]' : 'text-slate-600 hover:text-slate-300'}">
+                <svg class="w-4 h-4" fill="${isFav ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M11.049 2.927c.3-.921 1.603-.921 1.902 0l1.519 4.674a1 1 0 00.95.69h4.915c.969 0 1.371 1.24.588 1.81l-3.976 2.888a1 1 0 00-.363 1.118l1.518 4.674c.3.922-.755 1.688-1.538 1.118l-3.976-2.888a1 1 0 00-1.176 0l-3.976 2.888c-.783.57-1.838-.197-1.538-1.118l1.518-4.674a1 1 0 00-.363-1.118l-3.976-2.888c-.784-.57-.38-1.81.588-1.81h4.914a1 1 0 00.951-.69l1.519-4.674z" />
+                </svg>
+              </button>
+            </div>
+          `;
+        }).join('');
+
+        grid.querySelectorAll('[data-pickcode]').forEach(card => {
+          card.addEventListener('click', () => {
+            selectAndClose(card.dataset.pickcode);
+          });
+        });
+
+        grid.querySelectorAll('[data-favcode]').forEach(btn => {
+          btn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            SymbolCatalog.toggleFavorite(btn.dataset.favcode);
+            renderTabs();
+            renderGrid();
+          });
+        });
+      }
+
+      function selectAndClose(code) {
+        const clean = String(code || '').toUpperCase().trim();
+        if (!clean) return;
+        SymbolCatalog.upsertSymbol({ code: clean });
+        close();
+        updateTriggerButton(clean);
+        if (onSelectCallback) onSelectCallback(clean);
+      }
+
+      function open() {
+        searchText = '';
+        const input = document.getElementById('pickerSearchInput');
+        input.value = '';
+        renderTabs();
+        renderGrid();
+        document.getElementById('commodityPickerModal').classList.remove('hidden');
+        setTimeout(() => input.focus(), 30);
+      }
+
+      function close() {
+        document.getElementById('commodityPickerModal').classList.add('hidden');
+      }
+
+      function init(getCurSymFn, onSelectFn) {
+        getCurrentSymbol = getCurSymFn;
+        onSelectCallback = onSelectFn;
+
+        const modal = document.getElementById('commodityPickerModal');
+        const input = document.getElementById('pickerSearchInput');
+
+        document.getElementById('btnOpenPicker').addEventListener('click', open);
+        document.getElementById('btnClosePicker').addEventListener('click', close);
+        modal.addEventListener('click', (e) => { if (e.target === modal) close(); });
+
+        input.addEventListener('input', (e) => {
+          searchText = e.target.value;
+          renderGrid();
+        });
+
+        input.addEventListener('keydown', (e) => {
+          if (e.key === 'Escape') { close(); return; }
+          if (e.key === 'Enter') {
+            const raw = searchText.trim().toUpperCase();
+            if (!raw) return;
+            // Exact match first
+            const exact = SymbolCatalog.listAll().find(c => c.code === raw);
+            if (exact) { selectAndClose(exact.code); return; }
+            // Single filtered result
+            const filtered = getFilteredList();
+            if (filtered.length === 1) { selectAndClose(filtered[0].code); return; }
+            // Custom direct query for unlisted symbol code
+            if (/^[A-Z]{1,4}$/.test(raw)) {
+              selectAndClose(raw);
+            }
+          }
+        });
+
+        document.getElementById('btnClearSearch').addEventListener('click', () => {
+          searchText = '';
+          input.value = '';
+          renderGrid();
+          input.focus();
+        });
+
+        const triggerCustom = () => {
+          const raw = searchText.trim().toUpperCase();
+          if (/^[A-Z]{1,4}$/.test(raw)) selectAndClose(raw);
+        };
+        document.getElementById('btnDirectQueryCustom').addEventListener('click', triggerCustom);
+        document.getElementById('btnBannerQuery').addEventListener('click', triggerCustom);
+
+        window.addEventListener('keydown', (e) => {
+          if (e.key === 'Escape' && !modal.classList.contains('hidden')) close();
+        });
+
+        updateTriggerButton(getCurrentSymbol());
+      }
+
+      function refreshAfterServerMerge() {
+        updateTriggerButton(getCurrentSymbol());
+        if (!document.getElementById('commodityPickerModal').classList.contains('hidden')) {
+          renderTabs();
+          renderGrid();
+        }
+      }
+
+      return { init, updateTriggerButton, refreshAfterServerMerge };
+    })();
+
+    /**
+     * =========================================================================
+     * MODULE 8: AppController - Orchestration, Diagnostics & Event Wiring
+     * =========================================================================
+     */
+    const AppController = (() => {
+      const state = {
+        config: DataEngine.loadConfig(),
+        dataset: null,
+        activeExpiryIdx: 0,
+        metric: 'iv',
+        xAxis: 'moneyness',
+        overlays: { atmSpine: true, realScatter: true, oiBars: true, wireframe: true },
+        stress: { parallel: 0, skew: 0, curve: 0, termSlope: 0, fwdShock: 0 }
+      };
+
+      const DATA_SOURCE_META = {
+        akshare_sina_tquote: {
+          label: 'akshare_sina_tquote · 本地桥接实盘',
+          cls: 'bg-emerald-500/15 text-[#10B981] border border-emerald-500/35'
+        },
+        akshare_em_snapshot: {
+          label: 'akshare_em_snapshot · 本地备通道',
+          cls: 'bg-emerald-500/15 text-[#10B981] border border-emerald-500/35'
+        },
+        eastmoney_jsonp: {
+          label: 'eastmoney_jsonp · 前端东财直连',
+          cls: 'bg-sky-500/15 text-[#38BDF8] border border-sky-400/35'
+        },
+        svi_simulation: {
+          label: 'svi_simulation · 内置 SVI 仿真兜底',
+          cls: 'bg-amber-500/15 text-[#F59E0B] border border-amber-500/35'
+        },
+        custom_json: {
+          label: 'custom_json · 离线导入快照',
+          cls: 'bg-blue-500/15 text-blue-300 border border-blue-400/35'
+        }
+      };
+
+      function toast(msg) {
+        const box = document.getElementById('toastBox');
+        box.textContent = msg;
+        box.classList.remove('hidden');
+        clearTimeout(box._t);
+        box._t = setTimeout(() => box.classList.add('hidden'), 3000);
+      }
+
+      function fmtClock(d) {
+        return d.toTimeString().split(' ')[0];
+      }
+
+      function getStressedSvi(exp, expIdx, totalExps) {
+        const T = exp.dte / 365;
+        const base = exp.svi;
+        const frac = totalExps > 1 ? (expIdx / (totalExps - 1)) - 0.5 : 0;
+        const ivShiftDec = (state.stress.parallel + state.stress.termSlope * frac) / 100;
+        const atmBaseIv = SVIModel.impliedVol(0, T, base);
+        const targetAtmIv = Math.max(0.02, atmBaseIv + ivShiftDec);
+        const deltaW = (targetAtmIv * targetAtmIv - atmBaseIv * atmBaseIv) * T;
+
+        return {
+          a: Math.max(0.0001, base.a + deltaW),
+          b: Math.max(0.005, base.b + state.stress.curve),
+          rho: Math.max(-0.92, Math.min(0.92, base.rho + state.stress.skew)),
+          m: base.m,
+          sigma: base.sigma
+        };
+      }
+
+      function evalModelIv(exp, expIdx, moneyness) {
+        const T = exp.dte / 365;
+        const k = Math.log(Math.max(0.2, moneyness));
+        const svi = getStressedSvi(exp, expIdx, state.dataset.expiries.length);
+        return Math.max(0.01, SVIModel.impliedVol(k, T, svi));
+      }
+
+      function findNearestRealIv(exp, strike) {
+        if (!exp.strikes || exp.strikes.length === 0) return null;
+        let best = exp.strikes[0], minD = Math.abs(exp.strikes[0].strike - strike);
+        for (const s of exp.strikes) {
+          const d = Math.abs(s.strike - strike);
+          if (d < minD) { minD = d; best = s; }
+        }
+        return best;
+      }
+
+      function renderDiagnosticsCard() {
+        const ds = state.dataset;
+        const cfg = state.config;
+
+        // Header Status Pill
+        const pillDot = document.getElementById('pillDot');
+        const pillTitle = document.getElementById('pillTitle');
+        const pillTiming = document.getElementById('pillTiming');
+
+        if (ds.channel === 'CHANNEL_A') {
+          pillDot.className = 'w-2 h-2 rounded-full bg-[#10B981] dot-emerald shrink-0';
+          pillTitle.className = 'font-semibold text-[#10B981]';
+          pillTitle.textContent = '本地桥接';
+          pillTiming.textContent = `探活 ${ds.healthMs ?? '--'}ms / 拉数 ${ds.surfaceMs ?? '--'}ms`;
+        } else if (ds.channel === 'CHANNEL_B') {
+          pillDot.className = 'w-2 h-2 rounded-full bg-[#38BDF8] dot-sky shrink-0';
+          pillTitle.className = 'font-semibold text-[#38BDF8]';
+          pillTitle.textContent = '东财 JSONP';
+          pillTiming.textContent = `探活 ${ds.healthMs !== null ? ds.healthMs + 'ms(退回)' : '跳过'} / 拉数 ${ds.surfaceMs ?? '--'}ms`;
+        } else {
+          pillDot.className = 'w-2 h-2 rounded-full bg-[#F59E0B] dot-amber shrink-0';
+          pillTitle.className = 'font-semibold text-[#F59E0B]';
+          pillTitle.textContent = ds.channel === 'IMPORT_JSON' ? '离线 JSON' : 'SVI 仿真';
+          pillTiming.textContent = `探活 ${ds.healthMs !== null ? ds.healthMs + 'ms(退回)' : '--'} / 生成 ${ds.surfaceMs ?? 0}ms`;
+        }
+
+        document.getElementById('diagSyncClock').textContent = `同步于 ${fmtClock(ds.timestamp)}`;
+
+        const dsMeta = DATA_SOURCE_META[ds.dataSource] || DATA_SOURCE_META.svi_simulation;
+        const badge = document.getElementById('diagDataSourceBadge');
+        badge.textContent = dsMeta.label;
+        badge.className = `px-2 py-0.5 rounded font-mono text-[10px] font-semibold truncate ${dsMeta.cls}`;
+
+        const verEl = document.getElementById('diagEngineVer');
+        verEl.textContent = ds.channel === 'CHANNEL_A'
+          ? `Engine ${ds.akshareVersion || 'LocalBridge'}`
+          : (ds.channel === 'CHANNEL_B' ? 'Browser JSONP + B76' : 'Client SVI Engine');
+
+        const isRelSameOrigin = DataEngine.isUsingRelativeSameOrigin(cfg.baseUrl);
+        const originTag = document.getElementById('diagOriginTag');
+        originTag.textContent = isRelSameOrigin ? '同源相对路径' : '跨源地址';
+        originTag.className = isRelSameOrigin
+          ? 'px-1.5 py-0.5 rounded bg-emerald-500/15 text-[#10B981] font-mono text-[9px]'
+          : 'px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 font-mono text-[9px]';
+
+        const cacheTag = document.getElementById('diagCacheTag');
+        cacheTag.textContent = ds.cached ? '命中缓存' : '实时拉取';
+        cacheTag.className = ds.cached
+          ? 'px-1.5 py-0.5 rounded bg-amber-500/15 text-[#F59E0B] font-mono text-[9px]'
+          : 'px-1.5 py-0.5 rounded bg-blue-500/15 text-[#38BDF8] font-mono text-[9px]';
+
+        const hMsEl = document.getElementById('diagHealthMs');
+        hMsEl.textContent = ds.healthMs !== null ? `${ds.healthMs}ms` : '--ms';
+        hMsEl.className = ds.channel === 'CHANNEL_A' ? 'text-[#10B981]' : 'text-[#F59E0B]';
+        document.getElementById('diagHealthCap').textContent = `(${cfg.healthTimeoutMs}ms)`;
+
+        document.getElementById('diagSurfaceMs').textContent = ds.surfaceMs !== null ? `${ds.surfaceMs}ms` : '--ms';
+        document.getElementById('diagSurfaceCap').textContent = `(${cfg.surfaceTimeoutMs}ms)`;
+
+        document.getElementById('diagExpirySummary').textContent = `${ds.expiries.length} 到期月 · ${ds.totalPoints} 点`;
+        const tbody = document.getElementById('diagExpiryTableBody');
+
+        const renderForwardPill = (src) => {
+          if (src === 'akshare_futures') {
+            return `<span class="inline-block px-1.5 py-0.5 rounded bg-emerald-500/15 text-[#10B981] border border-emerald-500/30 text-[9px]">akshare_futures</span>`;
+          }
+          if (src === 'put_call_parity') {
+            return `<span title="该到期月期货行情缺失，已通过近 ATM 认购/认沽看跌-看涨平价公式 F = K + (C - P)·e^(rT) 反推合成标的价" class="inline-block px-1.5 py-0.5 rounded bg-amber-500/15 text-[#F59E0B] border border-amber-500/35 text-[9px] cursor-help">put_call_parity</span>`;
+          }
+          if (src === 'eastmoney_futures') {
+            return `<span class="inline-block px-1.5 py-0.5 rounded bg-sky-500/15 text-[#38BDF8] border border-sky-400/30 text-[9px]">eastmoney_futures</span>`;
+          }
+          return `<span class="inline-block px-1.5 py-0.5 rounded bg-slate-800 text-slate-400 border border-slate-700 text-[9px]">svi_synthetic</span>`;
+        };
+
+        tbody.innerHTML = ds.expiries.map((exp, idx) => {
+          const active = idx === state.activeExpiryIdx;
+          const atm = evalModelIv(exp, idx, 1.0) * 100;
+          return `
+            <tr data-expidx="${idx}" class="cursor-pointer transition ${active ? 'bg-[#3B82F6]/18 border-l-2 border-l-[#38BDF8]' : 'hover:bg-slate-800/60'}">
+              <td class="py-1.5 px-2 text-left font-semibold ${active ? 'text-[#38BDF8]' : 'text-white'}">${exp.contract}</td>
+              <td class="py-1.5 px-1 text-right text-slate-300">${exp.dte}d</td>
+              <td class="py-1.5 px-1.5 text-right text-white">${exp.forward.toFixed(exp.forward < 1000 ? 1 : 0)}</td>
+              <td class="py-1.5 px-1.5 text-center">${renderForwardPill(exp.forwardSource)}</td>
+              <td class="py-1.5 px-2 text-right text-slate-300">${exp.strikes.length}点 · <span class="text-[#38BDF8]">${atm.toFixed(1)}%</span></td>
+            </tr>
+          `;
+        }).join('');
+
+        tbody.querySelectorAll('tr').forEach(tr => {
+          tr.addEventListener('click', () => {
+            state.activeExpiryIdx = parseInt(tr.dataset.expidx, 10) || 0;
+            document.getElementById('activeExpirySelect').value = state.activeExpiryIdx;
+            renderDiagnosticsCard();
+            renderSviCard();
+            renderCharts2D();
+            renderGreeksTable();
+          });
+        });
+      }
+
+      function renderKpiBar() {
+        const ds = state.dataset;
+        const nearExp = ds.expiries[0];
+        const farExp = ds.expiries[ds.expiries.length - 1];
+        const fwdMult = 1 + state.stress.fwdShock / 100;
+
+        const nearAtm = evalModelIv(nearExp, 0, 1.0) * 100;
+        const farAtm = evalModelIv(farExp, ds.expiries.length - 1, 1.0) * 100;
+        const iv25C = evalModelIv(nearExp, 0, 1.06) * 100;
+        const iv25P = evalModelIv(nearExp, 0, 0.94) * 100;
+        const rr25 = iv25C - iv25P;
+        const bf25 = 0.5 * (iv25C + iv25P) - nearAtm;
+        const slope = farAtm - nearAtm;
+
+        document.getElementById('kpiNearContract').textContent = nearExp.contract;
+        document.getElementById('kpiNearF').textContent = (nearExp.forward * fwdMult).toFixed(nearExp.forward < 1000 ? 1 : 0);
+        document.getElementById('kpiNearDte').textContent = `${nearExp.dte}d`;
+        document.getElementById('kpiNearAtmIv').textContent = `${nearAtm.toFixed(2)}%`;
+
+        document.getElementById('kpiRr25').textContent = `${rr25 >= 0 ? '+' : ''}${rr25.toFixed(2)}%`;
+        const rrBias = document.getElementById('kpiRrBias');
+        if (rr25 > 0.4) { rrBias.textContent = 'Call溢价'; rrBias.className = 'text-[9px] px-1 rounded bg-emerald-500/15 text-[#10B981]'; }
+        else if (rr25 < -0.4) { rrBias.textContent = 'Put溢价'; rrBias.className = 'text-[9px] px-1 rounded bg-rose-500/15 text-[#F43F5E]'; }
+        else { rrBias.textContent = '中性'; rrBias.className = 'text-[9px] px-1 rounded bg-slate-800 text-slate-300'; }
+
+        document.getElementById('kpiBf25').textContent = `${bf25 >= 0 ? '+' : ''}${bf25.toFixed(2)}%`;
+
+        document.getElementById('kpiTermSlope').textContent = `${slope >= 0 ? '+' : ''}${slope.toFixed(2)}%`;
+        const slopeTag = document.getElementById('kpiSlopeTag');
+        slopeTag.textContent = slope >= 0 ? '正斜率' : '倒挂';
+        slopeTag.className = 'text-[9px] font-mono ' + (slope >= 0 ? 'text-[#10B981]' : 'text-[#F43F5E]');
+
+        document.getElementById('kpiCallWall').textContent = ds.callWall;
+        document.getElementById('kpiPutWall').textContent = ds.putWall;
+
+        const baseAtm = SVIModel.impliedVol(0, nearExp.dte / 365, nearExp.svi) * 100;
+        const base25C = SVIModel.impliedVol(Math.log(1.06), nearExp.dte / 365, nearExp.svi) * 100;
+        const base25P = SVIModel.impliedVol(Math.log(0.94), nearExp.dte / 365, nearExp.svi) * 100;
+        const baseRr = base25C - base25P;
+        const baseBf = 0.5 * (base25C + base25P) - baseAtm;
+
+        const dAtm = nearAtm - baseAtm, dRr = rr25 - baseRr, dBf = bf25 - baseBf;
+        document.getElementById('stressDeltaAtm').textContent = `${dAtm >= 0 ? '+' : ''}${dAtm.toFixed(2)}%`;
+        document.getElementById('stressDeltaRr').textContent = `${dRr >= 0 ? '+' : ''}${dRr.toFixed(2)}%`;
+        document.getElementById('stressDeltaBf').textContent = `${dBf >= 0 ? '+' : ''}${dBf.toFixed(2)}%`;
+      }
+
+      function renderSviCard() {
+        const ds = state.dataset;
+        const idx = Math.min(state.activeExpiryIdx, ds.expiries.length - 1);
+        const exp = ds.expiries[idx];
+        const eff = getStressedSvi(exp, idx, ds.expiries.length);
+
+        document.getElementById('sviParamA').textContent = eff.a.toFixed(4);
+        document.getElementById('sviParamB').textContent = eff.b.toFixed(4);
+        document.getElementById('sviParamRho').textContent = eff.rho.toFixed(3);
+        document.getElementById('sviParamM').textContent = eff.m.toFixed(4);
+        document.getElementById('sviParamSigma').textContent = eff.sigma.toFixed(4);
+
+        const ok = SVIModel.checkNoArbitrage(eff);
+        const badge = document.getElementById('sviArbBadge');
+        badge.textContent = ok ? '无套利通过' : '蝶式套利预警';
+        badge.className = ok
+          ? 'px-2 py-0.5 text-[10px] font-semibold rounded bg-emerald-500/15 text-[#10B981] border border-emerald-500/30'
+          : 'px-2 py-0.5 text-[10px] font-semibold rounded bg-rose-500/15 text-[#F43F5E] border border-rose-500/30';
+      }
+
+      function render3D() {
+        const ds = state.dataset;
+        const exps = ds.expiries;
+        const r = ds.riskFreeRate || 0.018;
+        const fwdMult = 1 + state.stress.fwdShock / 100;
+        const nx = 25, nz = 17;
+
+        const minDte = exps[0].dte;
+        const maxDte = exps.length > 1 ? exps[exps.length - 1].dte : exps[0].dte + 60;
+
+        const zPick = (ivPct, g) => {
+          if (state.metric === 'gamma') return g.gamma * 10000;
+          if (state.metric === 'vega') return g.vega;
+          if (state.metric === 'vanna') return g.vanna;
+          if (state.metric === 'volga') return g.volga;
+          return ivPct;
+        };
+
+        const matrix = [];
+        let minVal = Infinity, maxVal = -Infinity;
+
+        for (let iz = 0; iz < nz; iz++) {
+          const dte = minDte + (maxDte - minDte) * (iz / (nz - 1));
+          const T = dte / 365;
+
+          let i0 = 0, i1 = exps.length - 1, wT = 0;
+          if (exps.length > 1) {
+            while (i0 < exps.length - 2 && dte > exps[i0 + 1].dte) i0++;
+            i1 = i0 + 1;
+            wT = Math.max(0, Math.min(1, (dte - exps[i0].dte) / Math.max(1, exps[i1].dte - exps[i0].dte)));
+          }
+          const e0 = exps[i0], e1 = exps[i1];
+          const forward = (e0.forward + (e1.forward - e0.forward) * wT) * fwdMult;
+          const nearestExp = wT < 0.5 ? e0 : e1;
+
+          const row = [];
+          for (let ix = 0; ix < nx; ix++) {
+            const moneyness = 0.85 + 0.30 * (ix / (nx - 1));
+            const strike = forward * moneyness;
+
+            const iv0 = evalModelIv(e0, i0, moneyness);
+            const iv1 = evalModelIv(e1, i1, moneyness);
+            const w0 = iv0 * iv0 * (e0.dte / 365);
+            const w1 = iv1 * iv1 * (e1.dte / 365);
+            const ivDec = Math.sqrt(Math.max(1e-5, w0 + (w1 - w0) * wT) / Math.max(T, 1 / 365));
+            const ivPct = ivDec * 100;
+
+            const g = Black76.greeks(forward, strike, T, r, ivDec);
+            const zValue = zPick(ivPct, g);
+            minVal = Math.min(minVal, zValue);
+            maxVal = Math.max(maxVal, zValue);
+
+            const nearReal = findNearestRealIv(nearestExp, strike);
+            const realIvPct = nearReal ? nearReal.iv * 100 : null;
+            const residBps = realIvPct !== null ? Math.round((realIvPct - ivPct) * 100) : null;
+
+            row.push({
+              contract: nearestExp.contract,
+              dte, forward, strike, moneyness,
+              modelIv: ivPct, realIv: realIvPct, residBps, zValue, ...g
+            });
+          }
+          matrix.push(row);
+        }
+
+        const scatterPoints = [];
+        const oiBars = [];
+        exps.forEach((exp, idx) => {
+          const T = exp.dte / 365;
+          const F = exp.forward * fwdMult;
+          exp.strikes.forEach(s => {
+            const m = s.strike / exp.forward;
+            const modIv = evalModelIv(exp, idx, m);
+            const residBps = Math.round((s.iv - modIv) * 10000);
+            const g = Black76.greeks(F, s.strike, T, r, s.iv);
+            scatterPoints.push({ moneyness: m, dte: exp.dte, zValue: zPick(s.iv * 100, g), residBps });
+            oiBars.push({ moneyness: m, dte: exp.dte, callOI: s.callOI, putOI: s.putOI });
+          });
+        });
+
+        const fmtLeg = v => state.metric === 'iv' ? v.toFixed(1) + '%' : v.toFixed(2);
+        document.getElementById('legendMax').textContent = fmtLeg(maxVal);
+        document.getElementById('legendMin').textContent = fmtLeg(minVal);
+        document.getElementById('viewportMeta').textContent = `${nx}×${nz} · 实测 ${scatterPoints.length} 点`;
+
+        Surface3D.renderSurface(matrix, { minVal, maxVal, minDte, maxDte, xAxis: state.xAxis }, scatterPoints, oiBars, state.overlays);
+      }
+
+      function populateActiveExpirySelect() {
+        const sel = document.getElementById('activeExpirySelect');
+        const exps = state.dataset.expiries;
+        state.activeExpiryIdx = Math.min(state.activeExpiryIdx, exps.length - 1);
+        sel.innerHTML = exps.map((e, i) => `<option value="${i}" class="bg-[#111827] text-slate-200">${e.contract} (${e.dte}d · F=${e.forward})</option>`).join('');
+        sel.value = state.activeExpiryIdx;
+      }
+
+      function renderCharts2D() {
+        const ds = state.dataset;
+        const idx = Math.min(state.activeExpiryIdx, ds.expiries.length - 1);
+        const exp = ds.expiries[idx];
+
+        document.getElementById('smileRmseTag').textContent = `RMSE: ${exp.rmseBps} bp`;
+        document.getElementById('hvRefLabel').textContent = `-- HV20: ${ds.hv20.toFixed(1)}%`;
+
+        const curvePts = [];
+        for (let i = 0; i <= 24; i++) {
+          const m = 0.85 + (0.30 * i) / 24;
+          curvePts.push({ m, iv: evalModelIv(exp, idx, m) * 100 });
+        }
+        const realPts = exp.strikes.map(s => ({ m: s.strike / exp.forward, iv: s.iv * 100 }));
+        const termPts = ds.expiries.map((e, i) => ({
+          dte: e.dte,
+          iv: evalModelIv(e, i, 1.0) * 100,
+          active: i === idx
+        }));
+
+        Charts2D.drawSmile(document.getElementById('canvasSmile'), curvePts, realPts);
+        Charts2D.drawTerm(document.getElementById('canvasTerm'), termPts, ds.hv20);
+        Charts2D.drawOi(document.getElementById('canvasOi'), exp.strikes, ds.callWall, ds.putWall);
+      }
+
+      function renderGreeksTable() {
+        const ds = state.dataset;
+        const idx = Math.min(state.activeExpiryIdx, ds.expiries.length - 1);
+        const exp = ds.expiries[idx];
+        const T = exp.dte / 365;
+        const F = exp.forward * (1 + state.stress.fwdShock / 100);
+        const r = ds.riskFreeRate || 0.018;
+
+        document.getElementById('greeksExpiryLabel').textContent = `${exp.contract} (${exp.dte}d · F=${F.toFixed(1)})`;
+        const tbody = document.getElementById('greeksTableBody');
+        const fmtOi = n => n >= 1000 ? (n / 1000).toFixed(1) + 'k' : String(n);
+
+        tbody.innerHTML = exp.strikes.map(s => {
+          const m = s.strike / exp.forward;
+          const modIv = evalModelIv(exp, idx, m);
+          const g = Black76.greeks(F, s.strike, T, r, modIv);
+          const isAtm = Math.abs(m - 1.0) < 0.018;
+          return `
+            <tr data-strike="${s.strike}" data-dte="${exp.dte}" class="hover:bg-[#3B82F6]/20 cursor-pointer transition ${isAtm ? 'bg-[#38BDF8]/10' : ''}">
+              <td class="py-1.5 px-1.5 text-left font-semibold ${isAtm ? 'text-[#38BDF8]' : 'text-white'}">${Math.round(s.strike)}</td>
+              <td class="py-1.5 px-1 text-slate-400">${m.toFixed(3)}</td>
+              <td class="py-1.5 px-1 text-[#F59E0B]">${(s.iv * 100).toFixed(1)}%</td>
+              <td class="py-1.5 px-1 text-[#38BDF8]">${(modIv * 100).toFixed(1)}%</td>
+              <td class="py-1.5 px-1 text-cyan-300">${g.deltaCall.toFixed(2)}</td>
+              <td class="py-1.5 px-1 text-[#10B981]">${(g.gamma * 1000).toFixed(2)}</td>
+              <td class="py-1.5 px-1 text-blue-300">${g.vega.toFixed(1)}</td>
+              <td class="py-1.5 px-1 text-[#F43F5E]">${g.theta.toFixed(1)}</td>
+              <td class="py-1.5 px-1 text-slate-300">${g.vanna.toFixed(2)}</td>
+              <td class="py-1.5 px-1 text-slate-300">${g.volga.toFixed(2)}</td>
+              <td class="py-1.5 px-1.5 text-slate-400"><span class="text-[#F43F5E]/90">${fmtOi(s.callOI)}</span>/<span class="text-[#10B981]/90">${fmtOi(s.putOI)}</span></td>
+            </tr>
+          `;
+        }).join('');
+
+        tbody.querySelectorAll('tr').forEach(tr => {
+          tr.addEventListener('click', () => {
+            const k = parseFloat(tr.dataset.strike);
+            const dte = parseFloat(tr.dataset.dte);
+            Surface3D.focusBeacon(k, dte);
+            toast(`3D 脉冲信标已锁定: ${exp.contract} K=${Math.round(k)} (${dte}d)`);
+          });
+        });
+      }
+
+      function renderAll() {
+        CommodityPickerUI.updateTriggerButton(state.dataset.symbol);
+        renderKpiBar();
+        renderDiagnosticsCard();
+        renderSviCard();
+        render3D();
+        renderCharts2D();
+        renderGreeksTable();
+      }
+
+      async function triggerSync(silent = false) {
+        const btn = document.getElementById('btnManualSync');
+        const spinner = document.getElementById('syncSpinner');
+        const txt = document.getElementById('btnSyncText');
+
+        btn.disabled = true;
+        spinner.classList.add('animate-spin-fast');
+        txt.textContent = '同步中...';
+
+        try {
+          state.dataset = await DataEngine.sync(state.config.symbol, state.config, () => {
+            CommodityPickerUI.refreshAfterServerMerge();
+          });
+          state.activeExpiryIdx = 0;
+          populateActiveExpirySelect();
+          renderAll();
+
+          if (!silent) {
+            const lbl = state.dataset.channel === 'CHANNEL_A'
+              ? `${state.dataset.symbol} 本地桥接 (${state.dataset.dataSource}) · ${state.dataset.healthMs}ms/${state.dataset.surfaceMs}ms`
+              : (state.dataset.channel === 'CHANNEL_B'
+                  ? `${state.dataset.symbol} 前端东财 JSONP · ${state.dataset.surfaceMs}ms`
+                  : `${state.dataset.symbol} 内置 SVI 仿真曲面`);
+            toast(`同步完成: ${lbl}`);
+          }
+        } catch (err) {
+          SyncLogger.add('err', `同步未捕获异常: ${err.message}`);
+          toast(`同步异常: ${err.message}`);
+        } finally {
+          btn.disabled = false;
+          spinner.classList.remove('animate-spin-fast');
+          txt.textContent = '手动刷新同步';
+        }
+      }
+
+      function handle3DHover(pt, x, y) {
+        const hud = document.getElementById('hoverHud');
+        if (!pt) { hud.classList.add('hidden'); return; }
+        hud.classList.remove('hidden');
+
+        document.getElementById('hudContract').textContent = `${pt.contract} · ${Math.round(pt.dte)}D`;
+        document.getElementById('hudStrike').textContent = `K = ${Math.round(pt.strike)}`;
+        document.getElementById('hudF').textContent = pt.forward.toFixed(pt.forward < 1000 ? 1 : 0);
+        document.getElementById('hudM').textContent = pt.moneyness.toFixed(3);
+        document.getElementById('hudModelIv').textContent = pt.modelIv.toFixed(2) + '%';
+        document.getElementById('hudRealIv').textContent = pt.realIv !== null ? pt.realIv.toFixed(2) + '%' : '--';
+
+        const resEl = document.getElementById('hudResid');
+        if (pt.residBps !== null) {
+          const absR = Math.abs(pt.residBps);
+          resEl.textContent = `${pt.residBps >= 0 ? '+' : ''}${pt.residBps} bp`;
+          resEl.className = 'text-right font-semibold ' + (absR < 30 ? 'text-[#10B981]' : (absR < 80 ? 'text-[#F59E0B]' : 'text-[#F43F5E]'));
+        } else {
+          resEl.textContent = '--';
+          resEl.className = 'text-right text-slate-400';
+        }
+
+        document.getElementById('hudDelta').textContent = pt.deltaCall.toFixed(3);
+        document.getElementById('hudGamma').textContent = pt.gamma.toFixed(5);
+        document.getElementById('hudVegaTheta').textContent = `${pt.vega.toFixed(1)} / ${pt.theta.toFixed(1)}`;
+        document.getElementById('hudVannaVolga').textContent = `${pt.vanna.toFixed(2)} / ${pt.volga.toFixed(2)}`;
+
+        const c = document.getElementById('threeContainer');
+        hud.style.left = Math.min(x + 16, c.clientWidth - 296) + 'px';
+        hud.style.top = Math.min(Math.max(54, y - 40), c.clientHeight - 235) + 'px';
+      }
+
+      function openConfigModal() {
+        const cfg = state.config;
+        document.querySelectorAll('input[name="routeMode"]').forEach(r => { r.checked = r.value === cfg.routeMode; });
+        document.getElementById('inputBaseUrl').value = cfg.baseUrl;
+        document.getElementById('inputHealthTimeout').value = cfg.healthTimeoutMs;
+        document.getElementById('inputSurfaceTimeout').value = cfg.surfaceTimeoutMs;
+        document.getElementById('inputNoCacheModal').checked = Boolean(cfg.nocache);
+        document.getElementById('inputMinM').value = cfg.minMoneyness;
+        document.getElementById('inputMaxM').value = cfg.maxMoneyness;
+        document.getElementById('inputMinDte').value = cfg.minDte;
+        document.getElementById('inputRiskFree').value = cfg.riskFreeRate;
+        SyncLogger.render();
+        document.getElementById('configModal').classList.remove('hidden');
+      }
+
+      function readModalIntoConfig() {
+        const checkedRadio = document.querySelector('input[name="routeMode"]:checked');
+        if (checkedRadio) state.config.routeMode = checkedRadio.value;
+        state.config.baseUrl = document.getElementById('inputBaseUrl').value.trim().replace(/\/+$/, '');
+        state.config.healthTimeoutMs = Math.max(200, parseInt(document.getElementById('inputHealthTimeout').value, 10) || 800);
+        state.config.surfaceTimeoutMs = Math.max(2000, parseInt(document.getElementById('inputSurfaceTimeout').value, 10) || 12000);
+        state.config.nocache = document.getElementById('inputNoCacheModal').checked;
+        state.config.minMoneyness = parseFloat(document.getElementById('inputMinM').value) || 0.72;
+        state.config.maxMoneyness = parseFloat(document.getElementById('inputMaxM').value) || 1.28;
+        state.config.minDte = parseInt(document.getElementById('inputMinDte').value, 10) || 3;
+        state.config.riskFreeRate = parseFloat(document.getElementById('inputRiskFree').value) || 0.018;
+        document.getElementById('toggleNoCacheTop').checked = state.config.nocache;
+        DataEngine.saveConfig(state.config);
+      }
+
+      function bindEvents() {
+        if (DataEngine.isSameOriginLocal()) {
+          document.getElementById('sameOriginBadge').classList.remove('hidden');
+        }
+
+        // Init Full-Market 63-Commodity Picker
+        CommodityPickerUI.init(
+          () => state.config.symbol,
+          (selectedCode) => {
+            state.config.symbol = selectedCode;
+            DataEngine.saveConfig(state.config);
+            triggerSync(false);
+          }
+        );
+
+        const topNoCache = document.getElementById('toggleNoCacheTop');
+        topNoCache.checked = Boolean(state.config.nocache);
+        topNoCache.addEventListener('change', e => {
+          state.config.nocache = e.target.checked;
+          DataEngine.saveConfig(state.config);
+        });
+
+        document.getElementById('btnManualSync').addEventListener('click', () => triggerSync(false));
+
+        // 3D Controls
+        document.querySelectorAll('#metricSwitcher button').forEach(btn => {
+          btn.addEventListener('click', () => {
+            state.metric = btn.dataset.metric;
+            document.querySelectorAll('#metricSwitcher button').forEach(b => {
+              b.className = b === btn
+                ? 'px-2 py-1 rounded bg-[#3B82F6] text-white font-semibold cursor-pointer transition'
+                : 'px-2 py-1 rounded text-slate-300 hover:bg-slate-800 cursor-pointer transition';
+            });
+            render3D();
+          });
+        });
+
+        document.querySelectorAll('#xAxisSwitcher button').forEach(btn => {
+          btn.addEventListener('click', () => {
+            state.xAxis = btn.dataset.xaxis;
+            document.querySelectorAll('#xAxisSwitcher button').forEach(b => {
+              b.className = b === btn
+                ? 'px-2 py-1 rounded bg-[#38BDF8]/25 text-[#38BDF8] border border-[#38BDF8]/40 font-semibold cursor-pointer transition'
+                : 'px-2 py-1 rounded text-slate-300 hover:bg-slate-800 cursor-pointer transition';
+            });
+            render3D();
+          });
+        });
+
+        document.querySelectorAll('#cameraPresets button').forEach(btn => {
+          btn.addEventListener('click', () => Surface3D.setCameraPreset(btn.dataset.cam));
+        });
+
+        const bindOv = (id, key) => {
+          document.getElementById(id).addEventListener('change', e => {
+            state.overlays[key] = e.target.checked;
+            Surface3D.setOverlays(state.overlays);
+          });
+        };
+        bindOv('toggleAtmSpine', 'atmSpine');
+        bindOv('toggleRealScatter', 'realScatter');
+        bindOv('toggleOiBars', 'oiBars');
+        bindOv('toggleWireframe', 'wireframe');
+
+        document.getElementById('activeExpirySelect').addEventListener('change', e => {
+          state.activeExpiryIdx = parseInt(e.target.value, 10) || 0;
+          renderDiagnosticsCard();
+          renderSviCard();
+          renderCharts2D();
+          renderGreeksTable();
+        });
+
+        document.querySelectorAll('#sidebarTabs button').forEach(btn => {
+          btn.addEventListener('click', () => {
+            const tab = btn.dataset.tab;
+            document.querySelectorAll('#sidebarTabs button').forEach(b => {
+              b.className = b === btn
+                ? 'flex-1 py-2 px-2 text-xs font-semibold rounded-t-lg bg-[#111827] text-[#38BDF8] border-t border-x border-[#1F2A44] cursor-pointer transition'
+                : 'flex-1 py-2 px-2 text-xs font-medium rounded-t-lg text-slate-400 hover:text-slate-200 cursor-pointer transition';
+            });
+            ['slices', 'svi', 'greeks'].forEach(t => {
+              document.getElementById('tab-' + t).classList.toggle('hidden', t !== tab);
+            });
+            if (tab === 'slices' && state.dataset) setTimeout(renderCharts2D, 25);
+          });
+        });
+
+        // SVI Stress Sliders
+        const bindSlider = (id, valId, key, fmt) => {
+          document.getElementById(id).addEventListener('input', e => {
+            state.stress[key] = parseFloat(e.target.value);
+            document.getElementById(valId).textContent = fmt(state.stress[key]);
+            if (state.dataset) renderAll();
+          });
+        };
+        bindSlider('sliderParallel',  'valParallel',  'parallel',  v => (v >= 0 ? '+' : '') + v.toFixed(1) + '%');
+        bindSlider('sliderSkew',      'valSkew',      'skew',      v => (v >= 0 ? '+' : '') + v.toFixed(2));
+        bindSlider('sliderCurve',     'valCurve',     'curve',     v => (v >= 0 ? '+' : '') + v.toFixed(3));
+        bindSlider('sliderTermSlope', 'valTermSlope', 'termSlope', v => (v >= 0 ? '+' : '') + v.toFixed(1) + '%');
+        bindSlider('sliderFwdShock',  'valFwdShock',  'fwdShock',  v => (v >= 0 ? '+' : '') + v.toFixed(1) + '%');
+
+        document.getElementById('btnResetStress').addEventListener('click', () => {
+          state.stress = { parallel: 0, skew: 0, curve: 0, termSlope: 0, fwdShock: 0 };
+          document.getElementById('sliderParallel').value = 0;  document.getElementById('valParallel').textContent = '0.0%';
+          document.getElementById('sliderSkew').value = 0;      document.getElementById('valSkew').textContent = '0.00';
+          document.getElementById('sliderCurve').value = 0;     document.getElementById('valCurve').textContent = '0.000';
+          document.getElementById('sliderTermSlope').value = 0; document.getElementById('valTermSlope').textContent = '0.0%';
+          document.getElementById('sliderFwdShock').value = 0;  document.getElementById('valFwdShock').textContent = '0.0%';
+          if (state.dataset) renderAll();
+          toast('情景推演已重置');
+        });
+
+        // Config Modal
+        const modal = document.getElementById('configModal');
+        document.getElementById('btnOpenConfig').addEventListener('click', openConfigModal);
+        document.getElementById('btnChannelPill').addEventListener('click', openConfigModal);
+        document.getElementById('btnCloseModal').addEventListener('click', () => modal.classList.add('hidden'));
+        modal.addEventListener('click', e => { if (e.target === modal) modal.classList.add('hidden'); });
+        document.getElementById('btnClearLogs').addEventListener('click', () => SyncLogger.clear());
+
+        document.getElementById('btnRestoreOrigin').addEventListener('click', () => {
+          const defUrl = DataEngine.getDefaultBaseUrl();
+          document.getElementById('inputBaseUrl').value = defUrl;
+          document.getElementById('inputHealthTimeout').value = 800;
+          document.getElementById('inputSurfaceTimeout').value = 12000;
+          toast(defUrl ? `已恢复默认地址: ${defUrl}` : '已恢复同源相对路径模式');
+        });
+
+        document.getElementById('btnTestHealth').addEventListener('click', async () => {
+          const url = document.getElementById('inputBaseUrl').value.trim();
+          const tMs = parseInt(document.getElementById('inputHealthTimeout').value, 10) || 800;
+          const out = document.getElementById('healthTestResult');
+          out.className = 'font-mono text-[11px] text-[#38BDF8]';
+          out.textContent = '探活中...';
+
+          const res = await DataEngine.probeHealth(url, tMs);
+          if (res.ok) {
+            out.className = 'font-mono text-[11px] text-[#10B981] font-semibold';
+            out.textContent = `✓ 连通 ${res.healthMs}ms · ${res.data.akshareVersion || 'LocalBridge'}`;
+          } else {
+            out.className = 'font-mono text-[11px] text-[#F43F5E]';
+            out.textContent = `× 失败 (${res.error}, ${res.healthMs}ms)`;
+          }
+        });
+
+        document.getElementById('btnSaveOnly').addEventListener('click', () => {
+          readModalIntoConfig();
+          modal.classList.add('hidden');
+          if (state.dataset) renderDiagnosticsCard();
+          toast('桥接配置已保存');
+        });
+
+        document.getElementById('btnSaveAndSync').addEventListener('click', () => {
+          readModalIntoConfig();
+          modal.classList.add('hidden');
+          triggerSync(false);
+        });
+
+        // Offline JSON Import / Export
+        document.getElementById('btnLoadJsonSample').addEventListener('click', () => {
+          const sample = DataEngine.buildSimFallback(state.config.symbol, null, false);
+          const clean = {
+            symbol: sample.symbol,
+            name: sample.name,
+            exchange: sample.exchange,
+            riskFreeRate: sample.riskFreeRate,
+            dataSource: 'akshare_sina_tquote',
+            akshareVersion: 'SinaDirect-v3',
+            expiries: sample.expiries.map((e, i) => ({
+              contract: e.contract,
+              dte: e.dte,
+              forward: e.forward,
+              forwardSource: i === sample.expiries.length - 1 ? 'put_call_parity' : 'akshare_futures',
+              strikes: e.strikes
+            }))
+          };
+          document.getElementById('textareaJson').value = JSON.stringify(clean, null, 2);
+        });
+
+        document.getElementById('btnExportJson').addEventListener('click', () => {
+          if (!state.dataset) return;
+          const payload = {
+            symbol: state.dataset.symbol,
+            name: state.dataset.name,
+            exchange: state.dataset.exchange,
+            riskFreeRate: state.dataset.riskFreeRate,
+            dataSource: state.dataset.dataSource,
+            akshareVersion: state.dataset.akshareVersion,
+            expiries: state.dataset.expiries.map(e => ({
+              contract: e.contract,
+              dte: e.dte,
+              forward: e.forward,
+              forwardSource: e.forwardSource,
+              strikes: e.strikes
+            }))
+          };
+          const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = `iv_surface_${state.dataset.symbol}.json`;
+          a.click();
+          URL.revokeObjectURL(url);
+          toast('已导出标准快照 JSON');
+        });
+
+        document.getElementById('btnImportJson').addEventListener('click', () => {
+          try {
+            const parsed = JSON.parse(document.getElementById('textareaJson').value);
+            const ds = DataEngine.normalizeDataset(parsed, {
+              channel: 'IMPORT_JSON',
+              dataSource: parsed.dataSource || 'custom_json',
+              akshareVersion: parsed.akshareVersion || null,
+              healthMs: null,
+              surfaceMs: 0,
+              defaultForwardSource: 'akshare_futures'
+            });
+            state.dataset = ds;
+            state.config.symbol = ds.symbol;
+            DataEngine.saveConfig(state.config);
+            state.activeExpiryIdx = 0;
+            populateActiveExpirySelect();
+            renderAll();
+            modal.classList.add('hidden');
+            SyncLogger.add('ok', `✓ 已导入离线 JSON 快照: ${ds.symbol} (${ds.expiries.length} 到期月, ${ds.totalPoints} 点)`);
+            toast('离线 JSON 快照已加载');
+          } catch (err) {
+            SyncLogger.add('err', `× JSON 解析失败: ${err.message}`);
+            toast(`JSON 解析失败: ${err.message}`);
+          }
+        });
+
+        window.addEventListener('resize', () => {
+          Surface3D.resize();
+          if (state.dataset) renderCharts2D();
+        });
+      }
+
+      function init() {
+        Surface3D.init(document.getElementById('threeContainer'), handle3DHover);
+        bindEvents();
+        triggerSync(true);
+      }
+
+      return { init };
+    })();
+
+    window.addEventListener('load', () => {
+      AppController.init();
+    });
+  </script>
+</body>
+</html>
