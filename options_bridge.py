@@ -37,7 +37,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-SNAPSHOT_DIR = os.path.join(BASE_DIR, "surface_snapshots")
+SNAPSHOT_DIR = os.environ.get("OPTIONS_SNAPSHOT_DIR", os.path.join(BASE_DIR, "surface_snapshots"))
 os.makedirs(SNAPSHOT_DIR, exist_ok=True)
 
 app = FastAPI(title="Commodity Options 3D IV Surface Bridge v6.0 (Institutional Quant Edition)")
@@ -1260,4 +1260,4 @@ def startup_selftest():
 if __name__ == "__main__":
     import uvicorn
     startup_selftest()
-    uvicorn.run(app, host="127.0.0.1", port=8765)
+    uvicorn.run(app, host=os.environ.get("HOST", "127.0.0.1"), port=int(os.environ.get("PORT", "8765")))

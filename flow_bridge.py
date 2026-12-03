@@ -36,6 +36,8 @@ from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+FLOW_DATA_DIR = os.environ.get("FLOW_DATA_DIR", BASE_DIR)
+os.makedirs(FLOW_DATA_DIR, exist_ok=True)
 MARGIN_OVERRIDE_PATH = os.path.join(BASE_DIR, "margin_overrides.json")
 
 app = FastAPI(title="Commodity Futures Intraday Fund Flow Bridge v3.0 (Pure Signal Edition)")
@@ -387,7 +389,7 @@ def reset_for_new_trading_day(trading_day: str, market_status: str):
 
 
 def get_cache_path(trading_day: str) -> str:
-    return os.path.join(BASE_DIR, f"flow_cache_{trading_day}.json")
+    return os.path.join(FLOW_DATA_DIR, f"flow_cache_{trading_day}.json")
 
 
 def snapshot_for_disk() -> Tuple[str, dict]:
@@ -447,7 +449,7 @@ def load_today_cache(info: dict) -> bool:
     path = get_cache_path(target_day)
 
     if not os.path.exists(path) and info["isFrozen"]:
-        candidates = sorted(glob.glob(os.path.join(BASE_DIR, "flow_cache_*.json")), reverse=True)
+        candidates = sorted(glob.glob(os.path.join(FLOW_DATA_DIR, "flow_cache_*.json")), reverse=True)
         if candidates:
             path = candidates[0]
 
@@ -1103,4 +1105,4 @@ if __name__ == "__main__":
         signal.signal(signal.SIGTERM, _handle_sig)
 
     startup_init()
-    uvicorn.run(app, host="127.0.0.1", port=8766)
+    uvicorn.run(app, host=os.environ.get("HOST", "127.0.0.1"), port=int(os.environ.get("PORT", "8766")))

@@ -1,9 +1,18 @@
 <!DOCTYPE html>
-<html lang="zh-CN" class="dark">
+<html lang="zh-CN" class="dark" data-theme="dark">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>商品量化工作台 · 3D 隐含波动率曲面 × 全市场资金流向热力 (Pro v6)</title>
+  <script>
+    (function () {
+      var theme = 'dark';
+      try { if (localStorage.getItem('opt3d_theme_v1') === 'light') theme = 'light'; } catch {}
+      document.documentElement.dataset.theme = theme;
+      document.documentElement.classList.toggle('dark', theme === 'dark');
+      document.documentElement.classList.toggle('light', theme === 'light');
+    })();
+  </script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
@@ -14,7 +23,21 @@
       color-scheme: dark;
       --bg-void: #0A0D14;
       --bg-panel: #0E131F;
+      --bg-soft: #111827;
+      --bg-active: #172540;
       --border-subtle: #1E273B;
+      --text-primary: #E2E8F0;
+      --text-secondary: #94A3B8;
+    }
+    html[data-theme="light"] {
+      color-scheme: light;
+      --bg-void: #F1F5F9;
+      --bg-panel: #FFFFFF;
+      --bg-soft: #F8FAFC;
+      --bg-active: #E2E8F0;
+      --border-subtle: #CBD5E1;
+      --text-primary: #0F172A;
+      --text-secondary: #475569;
     }
     * { box-sizing: border-box; }
     html, body {
@@ -23,7 +46,7 @@
       width: 100%;
       height: 100%;
       background-color: var(--bg-void);
-      color: #E2E8F0;
+      color: var(--text-primary);
       font-family: "Inter", -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
       overflow-x: hidden;
     }
@@ -119,6 +142,74 @@
       border: 2px solid #93C5FD;
       cursor: pointer;
     }
+
+    /* 浅色主题仅覆写视觉 token，保留深色 Tailwind 类作为默认基准 */
+    html[data-theme="light"] body { background-color: var(--bg-void); color: var(--text-primary); }
+    html[data-theme="light"] :is(
+      [class~="bg-[#080B12]"], [class~="bg-[#0A0D14]"], [class~="bg-[#0D121E]/95"],
+      [class~="bg-[#0A0E19]"], [class~="bg-[#0D121F]"], [class~="bg-[#0D1322]"],
+      [class~="bg-[#0E131F]/95"], [class~="bg-[#0E1422]"]
+    ) { background-color: var(--bg-panel); }
+    html[data-theme="light"] :is(
+      [class~="bg-[#0C101B]"], [class~="bg-[#0B101B]/95"], [class~="bg-[#121827]"],
+      [class~="bg-[#111624]"], [class~="bg-[#111827]"], [class~="bg-[#141B2D]"],
+      [class~="bg-[#141C2E]"], [class~="bg-[#161F33]"], [class~="bg-[#162036]"],
+      [class~="bg-[#1A2336]"], [class~="bg-slate-800"]
+    ) { background-color: var(--bg-soft); }
+    html[data-theme="light"] :is(
+      [class~="bg-[#172136]"], [class~="bg-[#172540]"],
+      [class~="bg-[#132038]/70"], [class~="bg-[#162038]"]
+    ) { background-color: var(--bg-active); }
+    html[data-theme="light"] :is(#viewSurface, #viewFlow) { background-color: var(--bg-void); }
+    html[data-theme="light"] :is(
+      [class~="border-[#1E273B]"], [class~="border-[#1E293B]"], [class~="border-[#24324B]"],
+      [class~="border-[#26344E]"], [class~="border-[#28354F]"], [class~="border-[#2A3954]"],
+      [class~="border-[#2B3D60]"], [class~="border-[#1A2234]"], [class~="border-slate-700"]
+    ) { border-color: var(--border-subtle); }
+    html[data-theme="light"] :is(
+      [class~="text-white"], [class~="text-slate-100"], [class~="text-slate-200"],
+      [class~="text-slate-300"], [class~="text-slate-300/90"], [class~="text-slate-300/80"],
+      [class~="text-[#F8FAFC]"], [class~="text-[#E2E8F0]"]
+    ) { color: var(--text-primary); }
+    html[data-theme="light"] :is(
+      [class~="text-slate-400"], [class~="text-slate-400/90"], [class~="text-slate-400/80"],
+      [class~="text-slate-500"], [class~="text-slate-600"]
+    ) { color: var(--text-secondary); }
+    html[data-theme="light"] :is([class~="text-[#63E3C8]"], [class~="text-[#6EE7B7]"], [class~="text-[#34D399]"], [class~="text-emerald-300"], [class~="text-emerald-400"]) { color: #047857; }
+    html[data-theme="light"] :is([class~="text-[#4BC5F4]"], [class~="text-[#38BDF8]"], [class~="text-[#60A5FA]"], [class~="text-[#7DD3FC]"], [class~="text-[#93C5FD]"]) { color: #0369A1; }
+    html[data-theme="light"] :is([class~="text-[#EA5AA8]"], [class~="text-[#F472B6]"], [class~="text-[#FB7185]"], [class~="text-[#FDA4AF]"], [class~="text-[#F43F5E]"], [class~="text-rose-300"], [class~="text-rose-400"]) { color: #BE123C; }
+    html[data-theme="light"] :is([class~="text-amber-200"], [class~="text-amber-300"], [class~="text-amber-400"], [class~="text-[#E9DA78]"], [class~="text-[#F59E0B]"], [class~="text-[#FBBF24]"], [class~="text-[#FCD34D]"]) { color: #92400E; }
+    html[data-theme="light"] :is([class~="text-[#A78BFA]"], [class~="text-[#C4B5FD]"]) { color: #6D28D9; }
+    html[data-theme="light"] button[class~="text-white"],
+    html[data-theme="light"] button[class~="text-white"] * { color: #FFFFFF; }
+    html[data-theme="light"] #viewportShell {
+      background: radial-gradient(ellipse 70% 66% at 50% 48%, #FFFFFF 0%, #F1F5F9 68%, #E2E8F0 100%);
+    }
+    html[data-theme="light"] #labelOverlay .proj-label:not(.wall-pill) {
+      color: #334155;
+      text-shadow: 0 1px 0 rgba(255,255,255,0.92);
+    }
+    html[data-theme="light"] .wall-pill { box-shadow: 0 5px 16px rgba(15,23,42,0.18); }
+    html[data-theme="light"] .wall-pill-put { color: #FFFFFF; background: rgba(190,18,60,0.92); border-color: rgba(159,18,57,0.48); }
+    html[data-theme="light"] .wall-pill-call { color: #451A03; background: rgba(251,191,36,0.94); border-color: rgba(180,83,9,0.42); }
+    html[data-theme="light"] .glass-hud {
+      background: rgba(255,255,255,0.94);
+      border-color: rgba(148,163,184,0.72);
+      box-shadow: 0 10px 26px rgba(15,23,42,0.14);
+      color: var(--text-primary);
+    }
+    html[data-theme="light"] :is(select, input[type="text"]) {
+      background-color: #FFFFFF;
+      color: var(--text-primary);
+      border-color: var(--border-subtle);
+    }
+    html[data-theme="light"] select option { background-color: #FFFFFF; color: var(--text-primary); }
+    html[data-theme="light"] input::placeholder { color: #64748B; }
+    html[data-theme="light"] input[type="range"] { background: #CBD5E1; }
+    html[data-theme="light"] input[type="range"]::-webkit-slider-thumb { background: #2563EB; border-color: #BFDBFE; }
+    html[data-theme="light"] ::-webkit-scrollbar-track { background: #F1F5F9; }
+    html[data-theme="light"] ::-webkit-scrollbar-thumb { background: #CBD5E1; }
+    html[data-theme="light"] ::-webkit-scrollbar-thumb:hover { background: #94A3B8; }
   </style>
 </head>
 <body class="flex flex-col h-screen w-screen overflow-hidden select-none">
@@ -152,6 +243,9 @@
           <span>资金流向热力</span>
         </button>
       </div>
+      <button type="button" id="btnThemeToggle" class="h-[32px] w-[64px] px-2 rounded-lg bg-[#0A0D14] hover:bg-[#141C2E] border border-[#24324B] text-[11px] font-semibold text-slate-200 cursor-pointer transition shrink-0 whitespace-nowrap" title="切换深色 / 浅色主题" aria-label="切换到浅色主题" aria-pressed="false">
+        <span id="themeToggleLabel">浅色</span>
+      </button>
     </div>
 
     <!-- 右侧上下文区 A：3D 波动率曲面控制条 -->
@@ -1137,6 +1231,48 @@
       return { sampleSilk, sampleDiverging };
     })();
 
+    const THEME_PALETTES = {
+      dark: {
+        surfaceGrid: 0x263147, surfaceAxis: 0x94a3b8, surfaceWire: 0xffffff, surfaceWireOpacity: 0.09,
+        surfaceDrop: 0x64748b, surfaceCage: 0x334155, atmSpine: 0xe0f2fe,
+        baseline: '#FBBF24', baseline3d: 0xfbbf24, baselineTerm3d: 0xfde68a, baselineApprox: '#94A3B8', baselineApprox3d: 0x94a3b8,
+        quadrants: [
+          { bg: 'rgba(136, 40, 62, 0.24)', fg: '#FDA4AF' },
+          { bg: 'rgba(146, 102, 28, 0.24)', fg: '#FCD34D' },
+          { bg: 'rgba(42, 62, 108, 0.22)', fg: '#93C5FD' },
+          { bg: 'rgba(22, 92, 82, 0.24)', fg: '#6EE7B7' }
+        ],
+        grid: 'rgba(51,65,85,0.45)', gridSoft: 'rgba(148,163,184,0.25)', zeroLine: 'rgba(148,163,184,0.32)',
+        primary: '#F8FAFC', secondary: '#94A3B8', tick: '#64748B', futureTick: '#475569',
+        cyan: '#4BC5F4', mint: '#63E3C8', pink: '#EA5AA8', rose: '#F43F5E', violet: '#A78BFA', positive: '#FDA4AF', negative: '#7DD3FC', neutral: '#64748B',
+        headerBg: '#0E131F', sectionBg: 'rgba(20,27,45,0.88)', divider: 'rgba(30,39,59,0.5)',
+        emptyCell: 'rgba(15,23,42,0.42)', emptyStroke: 'rgba(51,65,85,0.24)', zeroCell: 'rgba(30,41,59,0.55)', approxZeroCell: 'rgba(30,41,59,0.35)',
+        hatch: 'rgba(10,13,20,0.55)', futureMask: 'rgba(15,23,42,0.45)',
+        sectorColors: { '贵金属': '#FBBF24', '有色金属': '#38BDF8', '黑色系': '#94A3B8', '能源化工': '#EA5AA8', '油脂油料': '#34D399', '农副软商': '#A78BFA', '新能源/建材': '#FB7185' }
+      },
+      light: {
+        surfaceGrid: 0x94a3b8, surfaceAxis: 0x475569, surfaceWire: 0x334155, surfaceWireOpacity: 0.17,
+        surfaceDrop: 0x64748b, surfaceCage: 0x94a3b8, atmSpine: 0x0369a1,
+        baseline: '#B45309', baseline3d: 0xb45309, baselineTerm3d: 0x92400e, baselineApprox: '#64748B', baselineApprox3d: 0x64748b,
+        quadrants: [
+          { bg: 'rgba(244,63,94,0.10)', fg: '#BE123C' },
+          { bg: 'rgba(245,158,11,0.12)', fg: '#92400E' },
+          { bg: 'rgba(59,130,246,0.10)', fg: '#1D4ED8' },
+          { bg: 'rgba(16,185,129,0.10)', fg: '#047857' }
+        ],
+        grid: 'rgba(100,116,139,0.42)', gridSoft: 'rgba(100,116,139,0.30)', zeroLine: 'rgba(71,85,105,0.45)',
+        primary: '#0F172A', secondary: '#475569', tick: '#475569', futureTick: '#94A3B8',
+        cyan: '#0369A1', mint: '#0F766E', pink: '#BE185D', rose: '#BE123C', violet: '#6D28D9', positive: '#BE123C', negative: '#0369A1', neutral: '#64748B',
+        headerBg: '#F1F5F9', sectionBg: 'rgba(226,232,240,0.88)', divider: 'rgba(148,163,184,0.38)',
+        emptyCell: 'rgba(226,232,240,0.70)', emptyStroke: 'rgba(100,116,139,0.30)', zeroCell: 'rgba(226,232,240,0.72)', approxZeroCell: 'rgba(203,213,225,0.62)',
+        hatch: 'rgba(71,85,105,0.58)', futureMask: 'rgba(226,232,240,0.72)',
+        sectorColors: { '贵金属': '#A16207', '有色金属': '#0369A1', '黑色系': '#475569', '能源化工': '#BE185D', '油脂油料': '#047857', '农副软商': '#6D28D9', '新能源/建材': '#BE123C' }
+      }
+    };
+    function getThemePalette() {
+      return document.documentElement.dataset.theme === 'light' ? THEME_PALETTES.light : THEME_PALETTES.dark;
+    }
+
     /* -------------------- 5.4 数据引擎（对齐 options_bridge v6.0） -------------------- */
     const DataEngine = (() => {
       function isSameOrigin8765() {
@@ -1470,6 +1606,7 @@
       function drawDynamicSlices(ix, iy) {
         clearGroup(sliceGroup);
         if (!gridMeta) return;
+        const palette = getThemePalette();
         const { nx, ny, cells } = gridMeta;
         const rowPts = [];
         for (let i = 0; i < nx; i++) {
@@ -1494,12 +1631,13 @@
           new THREE.Vector3(cur.wx, 0.02, cur.wz),
           new THREE.Vector3(cur.wx, cur.wy, cur.wz)
         ]);
-        sliceGroup.add(new THREE.Line(dropGeo, new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.65 })));
+        sliceGroup.add(new THREE.Line(dropGeo, new THREE.LineBasicMaterial({ color: palette.surfaceAxis, transparent: true, opacity: 0.65 })));
       }
 
       function buildQuadrantBase(halfW, halfD) {
         clearGroup(baseGroup);
-        const gridMat = new THREE.LineBasicMaterial({ color: 0x263147, transparent: true, opacity: 0.72 });
+        const palette = getThemePalette();
+        const gridMat = new THREE.LineBasicMaterial({ color: palette.surfaceGrid, transparent: true, opacity: 0.72 });
         const segX = 8, segZ = 6;
         const pts = [];
         for (let i = 0; i <= segX; i++) {
@@ -1519,7 +1657,7 @@
           0, 0.01, -halfD, 0, 0.01, halfD,
           -halfW, 0.01, 0, halfW, 0.01, 0
         ], 3));
-        baseGroup.add(new THREE.LineSegments(crossGeo, new THREE.LineBasicMaterial({ color: 0x94a3b8, transparent: true, opacity: 0.45 })));
+        baseGroup.add(new THREE.LineSegments(crossGeo, new THREE.LineBasicMaterial({ color: palette.surfaceAxis, transparent: true, opacity: 0.45 })));
 
         if (!layers.quad) return;
         const cvs = document.createElement('canvas');
@@ -1527,15 +1665,16 @@
         const ctx = cvs.getContext('2d');
         ctx.clearRect(0, 0, 1024, 768);
         const quads = [
-          { x: 0, y: 384, bg: 'rgba(136, 40, 62, 0.24)', fg: '#FDA4AF', t1: 'Q1 · 近端 Put', t2: '恐慌区' },
-          { x: 512, y: 384, bg: 'rgba(146, 102, 28, 0.24)', fg: '#FCD34D', t1: 'Q2 · 近端 Call', t2: '追涨区' },
-          { x: 0, y: 0, bg: 'rgba(42, 62, 108, 0.22)', fg: '#93C5FD', t1: 'Q3 · 远端 Put', t2: '对冲区' },
-          { x: 512, y: 0, bg: 'rgba(22, 92, 82, 0.24)', fg: '#6EE7B7', t1: 'Q4 · 远端 Call', t2: '结构区' }
+          { x: 0, y: 384, t1: 'Q1 · 近端 Put', t2: '恐慌区' },
+          { x: 512, y: 384, t1: 'Q2 · 近端 Call', t2: '追涨区' },
+          { x: 0, y: 0, t1: 'Q3 · 远端 Put', t2: '对冲区' },
+          { x: 512, y: 0, t1: 'Q4 · 远端 Call', t2: '结构区' }
         ];
-        quads.forEach(q => {
-          ctx.fillStyle = q.bg;
+        quads.forEach((q, idx) => {
+          const colors = palette.quadrants[idx];
+          ctx.fillStyle = colors.bg;
           ctx.fillRect(q.x + 12, q.y + 12, 488, 360);
-          ctx.fillStyle = q.fg;
+          ctx.fillStyle = colors.fg;
           ctx.font = '700 32px "Inter", "PingFang SC", sans-serif';
           ctx.textAlign = 'center';
           ctx.fillText(q.t1, q.x + 256, q.y + 178);
@@ -1564,7 +1703,7 @@
           cells[ny - 1][nx - 1]
         ];
         const dashMat = new THREE.LineDashedMaterial({
-          color: 0x64748b,
+          color: getThemePalette().surfaceDrop,
           dashSize: 0.14,
           gapSize: 0.10,
           transparent: true,
@@ -1787,6 +1926,7 @@
         if (!initialized || !model) return;
         gridMeta = model;
         const { nx, ny, halfW, halfD, cells, zMin, zMax, cMin, cMax, colorMode } = model;
+        const palette = getThemePalette();
 
         if (surfMesh) { rootGroup.remove(surfMesh); surfMesh.geometry.dispose(); surfMesh.material.dispose(); }
         if (wireMesh) { rootGroup.remove(wireMesh); wireMesh.geometry.dispose(); wireMesh.material.dispose(); }
@@ -1844,10 +1984,10 @@
         rootGroup.add(surfMesh);
 
         wireMesh = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({
-          color: 0xffffff,
+          color: palette.surfaceWire,
           wireframe: true,
           transparent: true,
-          opacity: 0.09
+          opacity: palette.surfaceWireOpacity
         }));
         wireMesh.visible = layers.wire;
         rootGroup.add(wireMesh);
@@ -1871,7 +2011,7 @@
           bGeo.computeVertexNormals();
 
           baseSurfGroup.add(new THREE.Mesh(bGeo, new THREE.MeshBasicMaterial({
-            color: isApproxBase ? 0x94a3b8 : 0xfbbf24,
+            color: isApproxBase ? palette.baselineApprox3d : palette.baseline3d,
             transparent: true,
             opacity: isApproxBase ? 0.04 : 0.075,
             side: THREE.DoubleSide,
@@ -1879,7 +2019,7 @@
           })));
 
           const dashedSmileMat = new THREE.LineDashedMaterial({
-            color: isApproxBase ? 0x94a3b8 : 0xfbbf24,
+            color: isApproxBase ? palette.baselineApprox3d : palette.baseline3d,
             dashSize: isApproxBase ? 0.10 : 0.17,
             gapSize: isApproxBase ? 0.18 : 0.11,
             transparent: true,
@@ -1897,7 +2037,7 @@
           }
 
           const dashedTermMat = new THREE.LineDashedMaterial({
-            color: isApproxBase ? 0x64748b : 0xfde68a,
+            color: isApproxBase ? palette.baselineApprox3d : palette.baselineTerm3d,
             dashSize: 0.14,
             gapSize: 0.14,
             transparent: true,
@@ -1947,7 +2087,7 @@
         buildStrategyFootprint(model.strategyNodes);
 
         if (layers.spines && model.spines) {
-          [{ key: 'p25', color: 0xf43f5e }, { key: 'atm', color: 0xe0f2fe }, { key: 'c25', color: 0x10b981 }].forEach(d => {
+          [{ key: 'p25', color: 0xf43f5e }, { key: 'atm', color: palette.atmSpine }, { key: 'c25', color: 0x10b981 }].forEach(d => {
             const pts = model.spines[d.key];
             if (pts && pts.length >= 2) {
               spineGroup.add(new THREE.Line(
@@ -1980,7 +2120,7 @@
           ];
           const cg = new THREE.BufferGeometry();
           cg.setAttribute('position', new THREE.Float32BufferAttribute(boxPts, 3));
-          cageGroup.add(new THREE.LineSegments(cg, new THREE.LineBasicMaterial({ color: 0x334155, transparent: true, opacity: 0.45 })));
+          cageGroup.add(new THREE.LineSegments(cg, new THREE.LineBasicMaterial({ color: palette.surfaceCage, transparent: true, opacity: 0.45 })));
         }
 
         buildProjectedLabels(model);
@@ -2187,6 +2327,7 @@
         const canvas = document.getElementById('canvas2dChart');
         if (!canvas || !target) return;
         const { r = 0.018, timeMode = 'trading', hv20 = null, oiMode = 'oi', mult = 10, isApproxBase = false } = opts || {};
+        const palette = getThemePalette();
         const rect = canvas.getBoundingClientRect();
         const w = Math.max(200, rect.width || 320), h = Math.max(120, rect.height || 152);
         const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -2227,14 +2368,14 @@
           const toY = v => pad.t + ph - ((v - minY) / Math.max(1e-4, maxY - minY)) * ph;
 
           // ATM 竖线
-          ctx.strokeStyle = 'rgba(51,65,85,0.45)';
+          ctx.strokeStyle = palette.grid;
           ctx.beginPath();
           ctx.moveTo(toX(0), pad.t); ctx.lineTo(toX(0), pad.t + ph);
           ctx.stroke();
 
           // 基准虚线（低置信兜底虚化）
           if (baseVals.length) {
-            ctx.strokeStyle = isApproxBase ? 'rgba(148, 163, 184, 0.48)' : 'rgba(251, 191, 36, 0.80)';
+            ctx.strokeStyle = isApproxBase ? palette.baselineApprox : palette.baseline;
             ctx.setLineDash(isApproxBase ? [2, 4] : [4, 3]);
             ctx.lineWidth = 1.4;
             ctx.beginPath();
@@ -2251,7 +2392,7 @@
             if (p.bidIv === null || p.askIv === null || p.askIv < p.bidIv) return;
             const x = toX(p.k), yb = toY(p.bidIv), ya = toY(p.askIv);
             const sp = p.spreadIv || 0.02;
-            ctx.strokeStyle = sp < 0.018 ? 'rgba(99,227,200,0.85)' : (sp < 0.045 ? 'rgba(251,191,36,0.72)' : 'rgba(251,113,133,0.52)');
+            ctx.strokeStyle = sp < 0.018 ? palette.mint : (sp < 0.045 ? palette.baseline : palette.rose);
             ctx.lineWidth = 1.1;
             ctx.beginPath();
             ctx.moveTo(x, yb); ctx.lineTo(x, ya);
@@ -2261,7 +2402,7 @@
           });
 
           // 流动性加权 SVI 曲线
-          ctx.strokeStyle = '#4BC5F4';
+          ctx.strokeStyle = palette.cyan;
           ctx.lineWidth = 2;
           ctx.beginPath();
           ks.forEach((k, i) => {
@@ -2283,7 +2424,7 @@
           }
 
           // 实测散点
-          ctx.fillStyle = '#EA5AA8';
+          ctx.fillStyle = palette.pink;
           mktPts.forEach(p => {
             ctx.beginPath();
             ctx.arc(toX(p.k), toY(p.iv), 2.3, 0, Math.PI * 2);
@@ -2291,7 +2432,7 @@
           });
 
           ctx.font = '10px "JetBrains Mono", monospace';
-          ctx.fillStyle = '#64748B';
+          ctx.fillStyle = palette.tick;
           ctx.textAlign = 'right';
           ctx.fillText(maxY.toFixed(1) + '%', pad.l - 4, pad.t + 8);
           ctx.fillText(minY.toFixed(1) + '%', pad.l - 4, pad.t + ph);
@@ -2318,7 +2459,7 @@
           if (hv20Pct !== null) {
             const hy = toY(hv20Pct);
             ctx.save();
-            ctx.strokeStyle = 'rgba(167, 139, 250, 0.88)';
+            ctx.strokeStyle = palette.violet;
             ctx.setLineDash([5, 3]);
             ctx.lineWidth = 1.4;
             ctx.beginPath();
@@ -2326,14 +2467,14 @@
             ctx.stroke();
             ctx.setLineDash([]);
             ctx.font = '600 9.5px "JetBrains Mono", monospace';
-            ctx.fillStyle = '#C4B5FD';
+            ctx.fillStyle = palette.violet;
             ctx.textAlign = 'right';
             ctx.fillText(`HV20 ${hv20Pct.toFixed(1)}%`, w - pad.r - 2, Math.max(pad.t + 9, hy - 3));
             ctx.restore();
           }
 
           if (bVals.some(v => v !== null)) {
-            ctx.strokeStyle = isApproxBase ? 'rgba(148, 163, 184, 0.48)' : 'rgba(251, 191, 36, 0.78)';
+            ctx.strokeStyle = isApproxBase ? palette.baselineApprox : palette.baseline;
             ctx.setLineDash([4, 3]);
             ctx.lineWidth = 1.4;
             ctx.beginPath();
@@ -2347,7 +2488,7 @@
             ctx.setLineDash([]);
           }
 
-          ctx.strokeStyle = '#63E3C8';
+          ctx.strokeStyle = palette.mint;
           ctx.lineWidth = 2;
           ctx.beginPath();
           vals.forEach((v, i) => {
@@ -2359,15 +2500,15 @@
           ctx.font = '10px "JetBrains Mono", monospace';
           vals.forEach((v, i) => {
             const x = toX(i), y = toY(v);
-            ctx.fillStyle = '#EA5AA8';
+            ctx.fillStyle = palette.pink;
             ctx.beginPath(); ctx.arc(x, y, 3, 0, Math.PI * 2); ctx.fill();
-            ctx.fillStyle = '#94A3B8';
+            ctx.fillStyle = palette.secondary;
             ctx.textAlign = 'center';
             const lbl = timeMode === 'trading' ? `${list[i].tradingDte || list[i].dte}T` : `${list[i].dte}d`;
             ctx.fillText(lbl, x, h - 4);
           });
           ctx.textAlign = 'right';
-          ctx.fillStyle = '#64748B';
+          ctx.fillStyle = palette.tick;
           ctx.fillText(maxY.toFixed(1) + '%', pad.l - 4, pad.t + 8);
           ctx.fillText(minY.toFixed(1) + '%', pad.l - 4, pad.t + ph);
         } else {
@@ -2388,7 +2529,7 @@
             });
             const maxAbs = Math.max(1, ...gexItems.map(x => Math.abs(x.net)));
             const zeroY = pad.t + ph * 0.5;
-            ctx.strokeStyle = 'rgba(148,163,184,0.35)';
+            ctx.strokeStyle = palette.gridSoft;
             ctx.beginPath(); ctx.moveTo(pad.l, zeroY); ctx.lineTo(w - pad.r, zeroY); ctx.stroke();
 
             const barW = Math.max(2.5, (pw / gexItems.length) * 0.68);
@@ -2404,11 +2545,11 @@
               }
             });
             ctx.font = '10px "JetBrains Mono", monospace';
-            ctx.fillStyle = '#94A3B8';
+            ctx.fillStyle = palette.secondary;
             ctx.textAlign = 'left';
             ctx.fillText(`理论净 GEX (+绿压波 / -红放大, 万元/1%)`, pad.l, pad.t + 10);
             ctx.textAlign = 'right';
-            ctx.fillStyle = '#64748B';
+            ctx.fillStyle = palette.tick;
             ctx.fillText(`+${maxAbs.toFixed(0)}`, pad.l - 4, pad.t + 8);
             ctx.fillText(`-${maxAbs.toFixed(0)}`, pad.l - 4, pad.t + ph);
           } else {
@@ -2424,7 +2565,7 @@
               ctx.fillRect(cx + 0.5, pad.t + ph - phCall, barW - 0.5, phCall);
             });
             ctx.font = '10px "JetBrains Mono", monospace';
-            ctx.fillStyle = '#64748B';
+            ctx.fillStyle = palette.tick;
             ctx.textAlign = 'left';
             ctx.fillText(`Put红 / Call金 (Max ${maxOi.toLocaleString()})`, pad.l, pad.t + 10);
           }
@@ -2433,12 +2574,12 @@
           const minK = pts[0].strike, maxK = pts[pts.length - 1].strike;
           if (maxK > minK) {
             const fx = pad.l + Math.max(0, Math.min(1, (F - minK) / (maxK - minK))) * pw;
-            ctx.strokeStyle = 'rgba(75, 197, 244, 0.75)';
+            ctx.strokeStyle = palette.cyan;
             ctx.setLineDash([3, 3]);
             ctx.beginPath(); ctx.moveTo(fx, pad.t); ctx.lineTo(fx, pad.t + ph); ctx.stroke();
             ctx.setLineDash([]);
             ctx.font = '9.5px "JetBrains Mono", monospace';
-            ctx.fillStyle = '#4BC5F4';
+            ctx.fillStyle = palette.cyan;
             ctx.textAlign = 'center';
             ctx.fillText(`F=${Math.round(F)}`, fx, h - 4);
           }
@@ -2448,19 +2589,20 @@
       function drawDeltaSpark(arr) {
         const canvas = document.getElementById('canvasDeltaSpark');
         if (!canvas) return;
+        const palette = getThemePalette();
         const ctx = canvas.getContext('2d');
         const w = canvas.width, h = canvas.height;
         ctx.clearRect(0, 0, w, h);
         if (!arr || arr.length < 2) {
-          ctx.strokeStyle = '#334155';
+          ctx.strokeStyle = palette.grid;
           ctx.beginPath(); ctx.moveTo(2, h / 2); ctx.lineTo(w - 2, h / 2); ctx.stroke();
           return;
         }
         const maxAbs = Math.max(10, ...arr.map(v => Math.abs(v)));
-        ctx.strokeStyle = 'rgba(148,163,184,0.25)';
+        ctx.strokeStyle = palette.gridSoft;
         ctx.beginPath(); ctx.moveTo(0, h / 2); ctx.lineTo(w, h / 2); ctx.stroke();
         const last = arr[arr.length - 1];
-        ctx.strokeStyle = last >= 0 ? '#F43F5E' : '#4BC5F4';
+        ctx.strokeStyle = last >= 0 ? palette.rose : palette.cyan;
         ctx.lineWidth = 1.5;
         ctx.beginPath();
         arr.forEach((v, i) => {
@@ -2499,12 +2641,16 @@
 
       // 预生成斜纹 Pattern，用于回补热度估算格子的双轨视觉隔离
       let hatchPatternCanvas = null;
+      function getSectorColor(sector) {
+        const palette = getThemePalette();
+        return palette.sectorColors[sector] || palette.cyan;
+      }
       function getHatchCanvas() {
         if (hatchPatternCanvas) return hatchPatternCanvas;
         const c = document.createElement('canvas');
         c.width = 8; c.height = 8;
         const g = c.getContext('2d');
-        g.strokeStyle = 'rgba(10, 13, 20, 0.55)';
+        g.strokeStyle = getThemePalette().hatch;
         g.lineWidth = 1.6;
         g.beginPath();
         g.moveTo(-2, 8); g.lineTo(8, -2);
@@ -2678,9 +2824,10 @@
       }
 
       function cellColor(val, absMax, isApprox) {
+        const palette = getThemePalette();
         const ratio = Math.max(-1, Math.min(1, val / Math.max(1e-4, absMax)));
         const mag = Math.pow(Math.abs(ratio), 0.72);
-        if (mag < 0.04) return isApprox ? 'rgba(30, 41, 59, 0.35)' : 'rgba(30, 41, 59, 0.55)';
+        if (mag < 0.04) return isApprox ? palette.approxZeroCell : palette.zeroCell;
         const alpha = isApprox ? (0.10 + mag * 0.34) : (0.18 + mag * 0.78);
         if (fState.palette === 'silk') {
           return ratio >= 0
@@ -2767,6 +2914,7 @@
         const canvas = document.getElementById('canvasFlowHeatmap');
         const wrap = document.getElementById('flowHeatmapWrap');
         if (!canvas || !wrap || !fState.data) return;
+        const palette = getThemePalette();
 
         const timestamps = fState.data.timestamps || [];
         const curIdx = fState.data.currentSlotIndex ?? (timestamps.length - 1);
@@ -2800,15 +2948,15 @@
         vals.sort((a, b) => a - b);
         const absMax = vals.length ? Math.max(0.05, vals[Math.floor(vals.length * 0.94)]) : 0.5;
 
-        ctx.fillStyle = '#0E131F'; ctx.fillRect(0, 0, w, headerH);
-        ctx.strokeStyle = '#1E273B'; ctx.beginPath(); ctx.moveTo(0, headerH - 0.5); ctx.lineTo(w, headerH - 0.5); ctx.stroke();
-        ctx.font = '600 10px "JetBrains Mono", monospace'; ctx.fillStyle = '#94A3B8';
+        ctx.fillStyle = palette.headerBg; ctx.fillRect(0, 0, w, headerH);
+        ctx.strokeStyle = palette.divider; ctx.beginPath(); ctx.moveTo(0, headerH - 0.5); ctx.lineTo(w, headerH - 0.5); ctx.stroke();
+        ctx.font = '600 10px "JetBrains Mono", monospace'; ctx.fillStyle = palette.secondary;
         ctx.textAlign = 'left'; ctx.fillText('品种 / 代码', 10, 16);
         ctx.textAlign = 'right'; ctx.fillText(fState.includeApprox ? '含估算流' : '真实净流', w - 10, 16);
         ctx.textAlign = 'center';
         const step = Math.max(1, Math.ceil(colCount / 9));
         for (let c = 0; c < colCount; c += step) {
-          ctx.fillStyle = c <= curIdx ? '#94A3B8' : '#475569';
+          ctx.fillStyle = c <= curIdx ? palette.secondary : palette.futureTick;
           ctx.fillText(timestamps[c], leftW + (c + 0.5) * colW, 16);
         }
 
@@ -2817,29 +2965,29 @@
         let y = headerH;
         rows.forEach(r => {
           if (r.kind === 'header') {
-            ctx.fillStyle = 'rgba(20, 27, 45, 0.88)'; ctx.fillRect(0, y, w, secH);
-            ctx.fillStyle = SECTOR_COLORS[r.sector] || '#38BDF8'; ctx.fillRect(0, y + 3, 3, secH - 6);
+            ctx.fillStyle = palette.sectionBg; ctx.fillRect(0, y, w, secH);
+            ctx.fillStyle = getSectorColor(r.sector); ctx.fillRect(0, y + 3, 3, secH - 6);
             ctx.font = '700 10.5px "Inter", "PingFang SC", sans-serif'; ctx.textAlign = 'left';
             ctx.fillText(r.sector, 10, y + 15);
             y += secH; return;
           }
           const s = r.item;
           fState.rowHitMap.push({ y0: y, y1: y + rowH, item: s });
-          ctx.strokeStyle = 'rgba(30, 39, 59, 0.5)'; ctx.beginPath(); ctx.moveTo(0, y + rowH - 0.5); ctx.lineTo(w, y + rowH - 0.5); ctx.stroke();
+          ctx.strokeStyle = palette.divider; ctx.beginPath(); ctx.moveTo(0, y + rowH - 0.5); ctx.lineTo(w, y + rowH - 0.5); ctx.stroke();
 
           ctx.textAlign = 'left';
-          ctx.font = '700 11px "JetBrains Mono", monospace'; ctx.fillStyle = '#F8FAFC'; ctx.fillText(s.symbol, 10, y + 15);
-          ctx.font = '500 10.5px "Inter", "PingFang SC", sans-serif'; ctx.fillStyle = '#94A3B8'; ctx.fillText(s.name.slice(0, 4), 40, y + 15);
+          ctx.font = '700 11px "JetBrains Mono", monospace'; ctx.fillStyle = palette.primary; ctx.fillText(s.symbol, 10, y + 15);
+          ctx.font = '500 10.5px "Inter", "PingFang SC", sans-serif'; ctx.fillStyle = palette.secondary; ctx.fillText(s.name.slice(0, 4), 40, y + 15);
 
           const cellW = Math.max(1.2, colW - 1.0);
           for (let c = 0; c < colCount; c++) {
             const cx = leftW + c * colW + 0.5;
             const cell = s.cells[c];
             if (!cell || c > curIdx) {
-              ctx.fillStyle = 'rgba(15, 23, 42, 0.42)';
+              ctx.fillStyle = palette.emptyCell;
               ctx.fillRect(cx, y + 2.5, cellW, rowH - 5);
               if (colW >= 5) {
-                ctx.strokeStyle = 'rgba(51, 65, 85, 0.24)';
+                ctx.strokeStyle = palette.emptyStroke;
                 ctx.lineWidth = 0.6;
                 ctx.strokeRect(cx, y + 2.5, cellW, rowH - 5);
               }
@@ -2858,9 +3006,9 @@
           const net = s.netFlowYi;
           ctx.textAlign = 'right';
           ctx.font = '600 10.5px "JetBrains Mono", monospace';
-          ctx.fillStyle = net > 0.005 ? '#FDA4AF' : (net < -0.005 ? '#7DD3FC' : '#64748B');
+          ctx.fillStyle = net > 0.005 ? palette.positive : (net < -0.005 ? palette.negative : palette.neutral);
           ctx.fillText(`${net >= 0 ? '+' : ''}${net.toFixed(2)}`, w - 26, y + 15);
-          ctx.fillStyle = '#38BDF8'; ctx.font = '600 9.5px "JetBrains Mono", monospace';
+          ctx.fillStyle = palette.cyan; ctx.font = '600 9.5px "JetBrains Mono", monospace';
           ctx.fillText('3D', w - 7, y + 15);
           y += rowH;
         });
@@ -2870,7 +3018,7 @@
           if (idx > 0) {
             const mx = leftW + idx * colW;
             ctx.save();
-            ctx.strokeStyle = 'rgba(148, 163, 184, 0.35)';
+            ctx.strokeStyle = palette.gridSoft;
             ctx.setLineDash([3, 3]);
             ctx.lineWidth = 1;
             ctx.beginPath(); ctx.moveTo(mx, headerH); ctx.lineTo(mx, totalH); ctx.stroke();
@@ -2881,7 +3029,7 @@
         if (curIdx >= 0 && curIdx < colCount - 1) {
           const px = leftW + (curIdx + 1) * colW;
           ctx.save();
-          ctx.strokeStyle = 'rgba(75, 197, 244, 0.85)';
+          ctx.strokeStyle = palette.cyan;
           ctx.lineWidth = 1.5;
           ctx.beginPath(); ctx.moveTo(px, headerH); ctx.lineTo(px, totalH); ctx.stroke();
           ctx.restore();
@@ -2901,7 +3049,7 @@
             <button type="button" data-sec="${s.sector}" class="text-left p-2 rounded-lg border transition cursor-pointer ${active ? 'bg-[#172136] border-[#EA5AA8]/60' : 'bg-[#0D1322] border-[#1E273B] hover:border-slate-600'}">
               <div class="flex items-center justify-between text-[11px]">
                 <span class="font-semibold text-slate-200 flex items-center gap-1.5">
-                  <i class="w-2 h-2 rounded-full" style="background:${SECTOR_COLORS[s.sector] || '#fff'}"></i>${s.sector}
+                  <i class="w-2 h-2 rounded-full" style="background:${getSectorColor(s.sector)}"></i>${s.sector}
                 </span>
                 <span class="font-mono font-bold ${pos ? 'text-rose-400' : 'text-[#4BC5F4]'}">${pos ? '+' : ''}${s.netFlowYi.toFixed(2)}亿</span>
               </div>
@@ -2927,11 +3075,12 @@
         const canvas = document.getElementById('canvasSectorTrend');
         const legend = document.getElementById('flowSectorLegend');
         if (!canvas || !fState.data) return;
+        const palette = getThemePalette();
         const sectors = fState.data.sectors || [];
         const ts = fState.data.timestamps || [];
         const curIdx = fState.data.currentSlotIndex ?? (ts.length - 1);
         if (legend) {
-          legend.innerHTML = sectors.map(s => `<span class="inline-flex items-center gap-1 text-slate-300"><i class="inline-block w-2.5 h-0.5" style="background:${SECTOR_COLORS[s.sector] || '#fff'}"></i>${s.sector}</span>`).join('');
+          legend.innerHTML = sectors.map(s => `<span class="inline-flex items-center gap-1 text-slate-300"><i class="inline-block w-2.5 h-0.5" style="background:${getSectorColor(s.sector)}"></i>${s.sector}</span>`).join('');
         }
         const rect = canvas.getBoundingClientRect();
         const w = Math.max(120, rect.width || 340), h = Math.max(90, rect.height || 168);
@@ -2955,19 +3104,19 @@
 
         if (curIdx >= 0 && curIdx < n - 1) {
           const curX = toX(curIdx);
-          ctx.fillStyle = 'rgba(15, 23, 42, 0.45)';
+          ctx.fillStyle = palette.futureMask;
           ctx.fillRect(curX, pad.t, w - pad.r - curX, ph);
-          ctx.strokeStyle = 'rgba(75, 197, 244, 0.65)';
+          ctx.strokeStyle = palette.cyan;
           ctx.lineWidth = 1.2;
           ctx.beginPath(); ctx.moveTo(curX, pad.t); ctx.lineTo(curX, pad.t + ph); ctx.stroke();
         }
 
         const zy = toY(0);
-        ctx.strokeStyle = 'rgba(148,163,184,0.32)'; ctx.setLineDash([3, 3]);
+        ctx.strokeStyle = palette.zeroLine; ctx.setLineDash([3, 3]);
         ctx.beginPath(); ctx.moveTo(pad.l, zy); ctx.lineTo(w - pad.r, zy); ctx.stroke(); ctx.setLineDash([]);
 
         ctx.font = '10px "JetBrains Mono", monospace';
-        ctx.fillStyle = '#64748B';
+        ctx.fillStyle = palette.tick;
         ctx.textAlign = 'right';
         ctx.fillText(maxV.toFixed(1), pad.l - 5, pad.t + 8);
         ctx.fillText('0.0', pad.l - 5, zy + 3);
@@ -2976,7 +3125,7 @@
         ctx.textAlign = 'center';
         const tStep = Math.max(1, Math.ceil(n / 6));
         for (let i = 0; i < n; i += tStep) {
-          ctx.fillStyle = i <= curIdx ? '#94A3B8' : '#475569';
+          ctx.fillStyle = i <= curIdx ? palette.secondary : palette.futureTick;
           ctx.fillText(ts[i], toX(i), h - 4);
         }
 
@@ -2984,7 +3133,7 @@
           const arr = s.cumSeries || [];
           if (!arr.length) return;
           const focus = (fState.sectorFilter === 'ALL' || fState.sectorFilter === s.sector);
-          ctx.strokeStyle = SECTOR_COLORS[s.sector] || '#38BDF8';
+          ctx.strokeStyle = getSectorColor(s.sector);
           ctx.lineWidth = focus ? 1.9 : 0.7;
           ctx.globalAlpha = focus ? 0.96 : 0.2;
           ctx.beginPath();
@@ -2998,7 +3147,7 @@
           }
           ctx.stroke();
           if (started && focus) {
-            ctx.fillStyle = SECTOR_COLORS[s.sector] || '#38BDF8';
+            ctx.fillStyle = getSectorColor(s.sector);
             ctx.beginPath(); ctx.arc(lastX, lastY, 2.6, 0, Math.PI * 2); ctx.fill();
           }
         });
@@ -3167,13 +3316,25 @@
         });
       }
 
-      return { init, setActive, fetchFlowData };
+      function refreshTheme() {
+        hatchPatternCanvas = null;
+        if (!fState.data) return;
+        renderHeatmap();
+        renderSectorBars();
+        renderSectorTrend();
+      }
+
+      return { init, setActive, fetchFlowData, refreshTheme };
     })();
 
     /* -------------------- 5.8 主应用控制器 (v6 机构级完整闭环) -------------------- */
     const AppController = (() => {
       const CFG_KEY = 'opt3d_bridge_cfg_v2';
-      let cfg = { optBase: 'http://127.0.0.1:8765', flowBase: 'http://127.0.0.1:8766' };
+      const THEME_KEY = 'opt3d_theme_v1';
+      const isLocalRuntime = location.protocol === 'file:' || ['127.0.0.1', 'localhost'].includes(location.hostname);
+      let cfg = isLocalRuntime
+        ? { optBase: 'http://127.0.0.1:8765', flowBase: 'http://127.0.0.1:8766' }
+        : { optBase: 'https://xuechao-options-3d-surface.onrender.com', flowBase: 'https://xuechao-options-3d-flow.onrender.com' };
       try {
         const s = JSON.parse(localStorage.getItem(CFG_KEY) || 'null');
         if (s) cfg = Object.assign(cfg, s);
@@ -3211,6 +3372,32 @@
         autoTimer: null,
         syncing: false
       };
+
+      function getCurrentTheme() {
+        return document.documentElement.dataset.theme === 'light' ? 'light' : 'dark';
+      }
+
+      function updateThemeToggle() {
+        const btn = document.getElementById('btnThemeToggle');
+        const label = document.getElementById('themeToggleLabel');
+        if (!btn || !label) return;
+        const light = getCurrentTheme() === 'light';
+        label.textContent = light ? '深色' : '浅色';
+        btn.setAttribute('aria-pressed', light ? 'true' : 'false');
+        btn.setAttribute('aria-label', light ? '切换到深色主题' : '切换到浅色主题');
+      }
+
+      function applyTheme(theme) {
+        const next = theme === 'light' ? 'light' : 'dark';
+        document.documentElement.dataset.theme = next;
+        document.documentElement.classList.toggle('dark', next === 'dark');
+        document.documentElement.classList.toggle('light', next === 'light');
+        try { localStorage.setItem(THEME_KEY, next); } catch {}
+        updateThemeToggle();
+        if (state.processedExpiries.length) rebuildAllViews();
+        else Charts2D.drawDeltaSpark(state.deltaAtmHistory);
+        FlowModule.refreshTheme();
+      }
 
       function getManualKey(sym) { return `opt3d_manual_base_v3_${sym}`; }
       function loadManualBaseline(sym) {
@@ -4026,7 +4213,10 @@
             : 'h-full px-2.5 rounded-md text-slate-400 hover:text-white cursor-pointer transition flex items-center gap-1.5 whitespace-nowrap';
         });
         FlowModule.setActive(isFlow);
-        if (!isFlow) setTimeout(() => Surface3D.handleResize(document.getElementById('threeContainer')), 40);
+        if (!isFlow) setTimeout(() => {
+          Surface3D.handleResize(document.getElementById('threeContainer'));
+          if (state.processedExpiries.length) rebuildAllViews();
+        }, 40);
       }
 
       function jumpToSurfaceSymbol(sym) {
@@ -4112,6 +4302,9 @@
       function bindEvents() {
         document.querySelectorAll('#moduleSwitcher button').forEach(b => {
           b.addEventListener('click', () => switchModule(b.dataset.module));
+        });
+        document.getElementById('btnThemeToggle').addEventListener('click', () => {
+          applyTheme(getCurrentTheme() === 'dark' ? 'light' : 'dark');
         });
         document.getElementById('btnManualSync').addEventListener('click', () => syncSurface(state.symbol, false));
         document.getElementById('baselineModeSelect').addEventListener('change', e => {
@@ -4317,6 +4510,7 @@
       }
 
       function start() {
+        updateThemeToggle();
         Surface3D.init(document.getElementById('threeContainer'), cell => {
           const hud = document.getElementById('hoverHud');
           if (!cell) { hud.classList.add('hidden'); return; }
