@@ -3874,6 +3874,13 @@
         const hasBaseline = baseExpiries.length > 0;
         const includeBaseScale = hasBaseline && Surface3D.getLayer('baseSurf');
         const front = expiries[0];
+        // 行权价轴优先使用市场上真实挂牌的行权价，避免标注出现 8416 这类不存在的价位
+        const frontStrikes = ((front && front.strikes) || []).map(s => s.strike).sort((a, b) => a - b);
+        const bandStrikes = frontStrikes.filter(k => k >= front.forward * 0.86 && k <= front.forward * 1.14);
+        const useRealStrikes = bandStrikes.length >= 5;
+        const bandK0 = useRealStrikes ? bandStrikes[0] : 0;
+        const bandK1 = useRealStrikes ? bandStrikes[bandStrikes.length - 1] : 0;
+        const bandSpan = bandK1 - bandK0;
 
         const xTicks = state.xAxis === 'delta'
           ? [
@@ -3888,13 +3895,19 @@
                 { label: '0.86F', wx: -halfW }, { label: '0.93F', wx: -halfW * 0.5 },
                 { label: '1.00F', wx: 0 }, { label: '1.07F', wx: halfW * 0.5 }, { label: '1.14F', wx: halfW }
               ]
-            : [
-                { label: String(Math.round(front.forward * 0.88)), wx: -halfW },
-                { label: String(Math.round(front.forward * 0.94)), wx: -halfW * 0.5 },
-                { label: String(Math.round(front.forward)), wx: 0 },
-                { label: String(Math.round(front.forward * 1.06)), wx: halfW * 0.5 },
-                { label: String(Math.round(front.forward * 1.12)), wx: halfW }
-              ]);
+            : (useRealStrikes
+              ? [0, 0.25, 0.5, 0.75, 1].map(f => {
+                  const k = bandStrikes[Math.round(f * (bandStrikes.length - 1))];
+                  const pos = bandSpan > 0 ? (k - bandK0) / bandSpan : f;
+                  return { label: String(Math.round(k)), wx: -halfW + 2 * halfW * pos };
+                })
+              : [
+                  { label: String(Math.round(front.forward * 0.88)), wx: -halfW },
+                  { label: String(Math.round(front.forward * 0.94)), wx: -halfW * 0.5 },
+                  { label: String(Math.round(front.forward)), wx: 0 },
+                  { label: String(Math.round(front.forward * 1.06)), wx: halfW * 0.5 },
+                  { label: String(Math.round(front.forward * 1.12)), wx: halfW }
+                ]));
 
         for (let j = 0; j < ny; j++) {
           const ex = expiries[Math.min(j, expiries.length - 1)];
@@ -3915,7 +3928,9 @@
             } else if (state.xAxis === 'moneyness') {
               K = F * (0.86 + frac * 0.28);
             } else {
-              K = front.forward * (0.88 + frac * 0.24);
+              K = useRealStrikes
+                ? bandK0 + frac * bandSpan
+                : front.forward * (0.88 + frac * 0.24);
             }
             const k = Math.log(K / F);
             const iv = QuantMath.sviIv(k, T, ex.svi);
@@ -4753,7 +4768,14 @@
           if (!cell) { hud.classList.add('hidden'); return; }
           const dTag = state.timeMode === 'trading' ? `${cell.tradingDte}T` : `${cell.dte}d`;
           document.getElementById('hudContract').textContent = `${cell.contract} (${dTag})`;
-          document.getElementById('hudStrike').textContent = `K=${Math.round(cell.K)}`;
+          // 悬浮标注对齐该月份真实挂牌行权价
+          const hudEx = state.processedExpiries.find(e => e.contract === cell.contract);
+          let hudK = cell.K, hudD = Infinity;
+          ((hudEx && hudEx.strikes) || []).forEach(s => {
+            const d = Math.abs(s.strike - cell.K);
+            if (d < hudD) { hudD = d; hudK = s.strike; }
+          });
+          document.getElementById('hudStrike').textContent = `K=${Math.round(hudK)}`;
           document.getElementById('hudZLabel').textContent = state.zMetric === 'iv' ? '高度 IV' : state.zMetric.toUpperCase();
           document.getElementById('hudZVal').textContent = state.zMetric === 'iv' ? `${cell.zVal.toFixed(2)}%` : cell.zVal.toFixed(3);
           document.getElementById('hudBaseIv').textContent = `${(cell.baseIv * 100).toFixed(2)}%`;
