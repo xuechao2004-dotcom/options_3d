@@ -3553,6 +3553,9 @@
         const s = JSON.parse(localStorage.getItem(CFG_KEY) || 'null');
         if (s) cfg = Object.assign(cfg, s);
       } catch {}
+      // 云端部署已停用：清理历史保存的 onrender 地址，统一回到本地服务
+      if (typeof cfg.optBase === 'string' && cfg.optBase.includes('onrender.com')) cfg.optBase = 'http://127.0.0.1:8765';
+      if (typeof cfg.flowBase === 'string' && cfg.flowBase.includes('onrender.com')) cfg.flowBase = 'http://127.0.0.1:8766';
 
       const CONF_META = {
         archived_close: { text: '置信: 归档收盘', cls: 'px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/35 text-emerald-300 font-mono text-[10px]' },
