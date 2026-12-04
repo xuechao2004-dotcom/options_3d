@@ -1,0 +1,6 @@
+__pycache__/
+*.pyc
+*.tmp
+flow_cache_*.json
+flow_daily_*.json
+surface_snapshots/

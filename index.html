@@ -554,7 +554,7 @@
             <label class="flex items-center gap-1 cursor-pointer"><input id="lyrWire" type="checkbox" checked class="accent-[#63E3C8]" />微网格</label>
             <label class="flex items-center gap-1 cursor-pointer"><input id="lyrSlices" type="checkbox" checked class="accent-[#4BC5F4]" />动态切片</label>
             <label class="flex items-center gap-1 cursor-pointer text-[#E9DA78]"><input id="lyrContours" type="checkbox" class="accent-[#E9DA78]" />等高线</label>
-            <label class="flex items-center gap-1 cursor-pointer"><input id="lyrSpines" type="checkbox" class="accent-[#63E3C8]" />25D脊线</label>
+            <label class="flex items-center gap-1 cursor-pointer"><input id="lyrSpines" type="checkbox" class="accent-[#63E3C8]" />偏度脊线</label>
             <label class="flex items-center gap-1 cursor-pointer text-[#F59E0B]"><input id="lyrPoints" type="checkbox" checked class="accent-[#F59E0B]" />盘口误差棒</label>
             <label class="flex items-center gap-1 cursor-pointer"><input id="lyrOiBars" type="checkbox" class="accent-[#38BDF8]" />3D OI/GEX柱</label>
             <label class="flex items-center gap-1 cursor-pointer"><input id="lyrCage" type="checkbox" class="accent-slate-400" />坐标墙</label>
@@ -725,11 +725,11 @@
     <section class="w-full lg:w-[60%] lg:flex-1 flex flex-col min-h-[540px] lg:min-h-0 lg:h-full bg-[#0A0D14] border-b lg:border-b-0 lg:border-r border-[#1E273B]">
       <div class="shrink-0 grid grid-cols-3 xl:grid-cols-6 gap-1.5 p-2 bg-[#0C101B] border-b border-[#1E273B]">
         <div class="bg-[#0A0D14] border border-[#1E273B] rounded-lg px-2.5 py-1.5">
-          <div id="flowKpiCapLabel" class="text-[10px] text-slate-400">全市场沉淀(2x)</div>
+          <div id="flowKpiCapLabel" class="text-[10px] text-slate-400">全市场沉淀(2x·加权)</div>
           <div id="flowKpiTotalDep" class="text-sm font-bold font-mono text-white tabular-nums mt-0.5">-- 亿</div>
         </div>
         <div class="bg-[#0A0D14] border border-[#1E273B] rounded-lg px-2.5 py-1.5">
-          <div id="flowKpiNetLabel" class="text-[10px] text-slate-400">真实净流入</div>
+          <div id="flowKpiNetLabel" class="text-[10px] text-slate-400">加权全合约净流</div>
           <div id="flowKpiNetTotal" class="text-sm font-bold font-mono text-[#F43F5E] tabular-nums mt-0.5">-- 亿</div>
         </div>
         <div class="bg-[#0A0D14] border border-[#1E273B] rounded-lg px-2.5 py-1.5">
@@ -810,6 +810,27 @@
 
       <div class="flex-1 min-h-0 overflow-y-auto p-3 space-y-3">
         <div class="bg-[#0A0D14] border border-[#1E273B] rounded-lg p-2.5 space-y-2">
+          <div class="flex items-center justify-between gap-2">
+            <h3 class="text-[11px] font-bold text-white flex items-center gap-1.5">
+              <span class="w-1.5 h-1.5 rounded-full bg-[#38BDF8]"></span>
+              日度累计资金趋势
+              <span id="flowDailyCount" class="text-[10px] font-mono text-slate-500">--</span>
+            </h3>
+            <div class="flex items-center gap-1.5">
+              <div id="flowDailyModeTabs" class="flex items-center gap-1 text-[10px]">
+                <button type="button" data-dmode="sector" class="px-1.5 py-0.5 rounded bg-[#2563EB] text-white font-semibold cursor-pointer">板块</button>
+                <button type="button" data-dmode="market" class="px-1.5 py-0.5 rounded text-slate-400 hover:text-white cursor-pointer">全市场</button>
+              </div>
+              <span id="flowDailyUnit" class="text-[10px] font-mono text-emerald-400">仅真实 ΔOI (亿元)</span>
+            </div>
+          </div>
+          <div id="flowDailyLegend" class="flex flex-wrap gap-x-2.5 gap-y-1 text-[10px] font-mono"></div>
+          <div class="relative w-full h-40 bg-[#0A0D14] border border-[#1E273B] rounded-lg p-1.5">
+            <canvas id="canvasFlowDaily" class="w-full h-full block"></canvas>
+          </div>
+        </div>
+
+        <div class="bg-[#0A0D14] border border-[#1E273B] rounded-lg p-2.5 space-y-2">
           <div class="flex items-center justify-between">
             <h3 class="text-[11px] font-bold text-white flex items-center gap-1.5">
               <span class="w-1.5 h-1.5 rounded-full bg-[#4BC5F4]"></span>
@@ -834,10 +855,10 @@
               <thead class="bg-[#111624] text-slate-400 text-[10px] sticky top-0 z-10 border-b border-[#1E273B]">
                 <tr>
                   <th class="py-1.5 px-2 text-left">品种</th>
-                  <th class="py-1.5 px-1">现价</th>
+                  <th class="py-1.5 px-1" title="全部挂牌合约按持仓加权">加权现价</th>
                   <th class="py-1.5 px-1">涨跌%</th>
-                  <th class="py-1.5 px-1">增仓</th>
-                  <th class="py-1.5 px-1">净流(亿)</th>
+                  <th class="py-1.5 px-1" title="全部挂牌合约持仓变动合计">加权增仓</th>
+                  <th class="py-1.5 px-1" title="加权价格 × 全合约持仓变动 × 乘数 × 保证金率">加权净流(亿)</th>
                   <th class="py-1.5 px-1 text-center">性质</th>
                   <th class="py-1.5 px-1.5 text-center">联动</th>
                 </tr>
@@ -1326,7 +1347,7 @@
               strike: K, cp: K >= F ? 'C' : 'P', iv, bidIv, askIv, spreadIv,
               vega: Number(g.vega.toFixed(3)), callOI, putOI, vol: Math.round(oiBase * 0.4)
             });
-            prevStrikes.push({ strike: K, iv: prevIv, callOI, putOI, vol: Math.round(oiBase * 0.35), confidence: 'official_settle' });
+            prevStrikes.push({ strike: K, iv: prevIv, callOI, putOI, vol: Math.round(oiBase * 0.35), confidence: 'sim' });
           }
 
           expiries.push({
@@ -1337,7 +1358,7 @@
           const pT = (timeMode === 'calendar' ? pDte : pTrd) / annual;
           prevExpiries.push({
             contract, expiryDate, dte: pDte, tradingDte: pTrd, timeYears: Number(pT.toFixed(6)),
-            forward: Fprev, forwardSource: 'sim_prev_close', confidence: 'official_settle', strikes: prevStrikes
+            forward: Fprev, forwardSource: 'sim_prev_close', confidence: 'sim', strikes: prevStrikes
           });
         });
 
@@ -1364,14 +1385,15 @@
           hv: { hv10, hv20, hv60, asOf: now.toISOString().slice(0, 10), bars: 60 },
           frontAtmIv,
           vrp: Number((frontAtmIv - hv20).toFixed(4)),
-          ivPercentile: 62.5,
-          ivHistoryDays: 24,
+          ivPercentile: null,
+          ivHistoryDays: 0,
+          simulated: true,
           expiries,
           openBaseline: {
-            label: '开盘基准 (仿真昨结)',
+            label: '开盘基准 (仿真数据)',
             source: 'sim_prev_close',
-            confidence: 'official_settle',
-            timestamp: '昨收参考',
+            confidence: 'sim',
+            timestamp: '仿真参考',
             expiries: prevExpiries
           }
         };
@@ -1453,8 +1475,8 @@
           g.remove(obj);
           if (obj.geometry) obj.geometry.dispose();
           if (obj.material) {
-            if (Array.isArray(obj.material)) obj.material.forEach(m => m.dispose());
-            else obj.material.dispose();
+            const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+            mats.forEach(m => { if (m && m.map) m.map.dispose(); if (m) m.dispose(); });
           }
         }
       }
@@ -1596,7 +1618,7 @@
         const pt = hits[0].point;
         const { nx, ny, halfW, halfD, cells } = gridMeta;
         const ix = Math.max(0, Math.min(nx - 1, Math.round(((pt.x + halfW) / (2 * halfW)) * (nx - 1))));
-        const iy = Math.max(0, Math.min(ny - 1, Math.round(((pt.z + halfD) / (2 * halfD)) * (ny - 1))));
+        const iy = Math.max(0, Math.min(ny - 1, Math.round(((halfD - pt.z) / (2 * halfD)) * (ny - 1))));
         const cell = cells[iy][ix];
         if (layers.slices) drawDynamicSlices(ix, iy);
         else clearGroup(sliceGroup);
@@ -2573,7 +2595,19 @@
           // 标尺 F 竖线
           const minK = pts[0].strike, maxK = pts[pts.length - 1].strike;
           if (maxK > minK) {
-            const fx = pad.l + Math.max(0, Math.min(1, (F - minK) / (maxK - minK))) * pw;
+            // 按行权价在 pts 中的位置插值，与柱心 (i+0.5)/n 对齐
+            let idxF = 0;
+            if (F >= maxK) idxF = pts.length - 1;
+            else if (F > minK) {
+              for (let i = 1; i < pts.length; i++) {
+                if (pts[i].strike >= F) {
+                  const a = pts[i - 1].strike, b = pts[i].strike;
+                  idxF = (i - 1) + (b > a ? (F - a) / (b - a) : 0);
+                  break;
+                }
+              }
+            }
+            const fx = pad.l + ((idxF + 0.5) / pts.length) * pw;
             ctx.strokeStyle = palette.cyan;
             ctx.setLineDash([3, 3]);
             ctx.beginPath(); ctx.moveTo(fx, pad.t); ctx.lineTo(fx, pad.t + ph); ctx.stroke();
@@ -2636,7 +2670,11 @@
         pollTimer: null,
         data: null,
         rowHitMap: [],
-        cellLayout: null
+        cellLayout: null,
+        daily: null,
+        dailyMode: 'sector',
+        dailyKey: '',
+        dailyFetchedAt: 0
       };
 
       // 预生成斜纹 Pattern，用于回补热度估算格子的双轨视觉隔离
@@ -2786,6 +2824,8 @@
       }
 
       async function fetchFlowData(forcePoll = false) {
+        const seq = (fState.reqSeq = (fState.reqSeq || 0) + 1);
+        if (fState._flowCtrl) fState._flowCtrl.abort();
         const dot = document.getElementById('flowStatusDot');
         const txt = document.getElementById('flowStatusText');
         const clk = document.getElementById('flowStatusClock');
@@ -2796,6 +2836,7 @@
           MID_BREAK: '盘中休市', PRE_OPEN: '待开盘', CLOSED_FROZEN: '已收盘 · 冻结'
         };
         const ctrl = new AbortController();
+        fState._flowCtrl = ctrl;
         const tid = setTimeout(() => ctrl.abort(), 2400);
         try {
           if (forcePoll) await fetch(`${flowBase}/api/flow/refresh`, { signal: ctrl.signal }).catch(() => {});
@@ -2803,6 +2844,7 @@
           const res = await fetch(url, { cache: 'no-store', signal: ctrl.signal });
           if (!res.ok) throw new Error('err');
           const json = await res.json();
+          if (seq !== fState.reqSeq) return;
           if (!json || !Array.isArray(json.symbols) || !json.symbols.length) throw new Error('empty');
           fState.data = json;
           dot.className = json.isFrozen ? 'w-2 h-2 rounded-full bg-[#4BC5F4] shrink-0' : 'w-2 h-2 rounded-full bg-[#10B981] dot-emerald shrink-0';
@@ -2811,6 +2853,8 @@
           clk.textContent = json.lastPollTime || '--:--:--';
           if (navDot) navDot.className = json.isFrozen ? 'w-1.5 h-1.5 rounded-full bg-[#4BC5F4]' : 'w-1.5 h-1.5 rounded-full bg-[#10B981]';
         } catch {
+          // 过期请求（被更新请求打断）不落地仿真数据，避免覆盖新结果
+          if (seq !== fState.reqSeq) return;
           fState.data = buildSimFlowData();
           dot.className = 'w-2 h-2 rounded-full bg-[#F59E0B] dot-amber shrink-0';
           txt.className = 'font-semibold text-amber-300 truncate';
@@ -2820,6 +2864,9 @@
         } finally {
           clearTimeout(tid);
         }
+        const dKey = `${fState.metric}|${fState.includeApprox ? 1 : 0}`;
+        fetchFlowDaily(dKey !== fState.dailyKey);
+        fState.dailyKey = dKey;
         renderAll();
       }
 
@@ -2861,8 +2908,8 @@
         const k = d.kpi;
 
         const metricLblMap = { deposit2x: '全市场沉淀(2x)', deposit1x: '全市场沉淀(1x)', nominal: '全市场名义市值' };
-        document.getElementById('flowKpiCapLabel').textContent = metricLblMap[fState.metric] || '全市场沉淀';
-        document.getElementById('flowKpiNetLabel').textContent = fState.includeApprox ? '含估算日内净流' : '真实 ΔOI 净流';
+        document.getElementById('flowKpiCapLabel').textContent = `${metricLblMap[fState.metric] || '全市场沉淀'} · 加权`;
+        document.getElementById('flowKpiNetLabel').textContent = fState.includeApprox ? '含回补加权净流' : '加权全合约净流';
         document.getElementById('flowKpiTotalDep').textContent = `${k.totalDepositYi.toLocaleString()} 亿`;
 
         const netEl = document.getElementById('flowKpiNetTotal');
@@ -2882,7 +2929,7 @@
         }
         const guard = document.getElementById('flowGuardBadge');
         if (guard) {
-          const parts = [`真实${d.realBucketCount ?? 0}桶`, `回补${d.approxBucketCount ?? 0}桶(斜纹)`];
+          const parts = ['全合约加权', `真实${d.realBucketCount ?? 0}桶`, `回补${d.approxBucketCount ?? 0}桶(斜纹)`];
           if (d.rolloverFilteredCount > 0) parts.push(`滤换月${d.rolloverFilteredCount}`);
           if (d.marginOverridesCount > 0) parts.push(`提保覆盖${d.marginOverridesCount}`);
           guard.textContent = parts.join(' · ');
@@ -2890,13 +2937,13 @@
 
         const trendUnit = document.getElementById('flowTrendUnit');
         if (trendUnit) {
-          trendUnit.textContent = fState.includeApprox ? '含回补热度估算 (亿元)' : '仅真实 ΔOI (亿元)';
+          trendUnit.textContent = fState.includeApprox ? '加权 · 含回补热度 (亿元)' : '加权 · 仅真实 ΔOI (亿元)';
           trendUnit.className = fState.includeApprox ? 'text-[10px] font-mono text-amber-300' : 'text-[10px] font-mono text-emerald-400';
         }
         const barUnit = document.getElementById('flowSectorBarUnit');
         if (barUnit) {
           const mTxt = fState.metric === 'nominal' ? '名义市值' : (fState.metric === 'deposit1x' ? '单边1x' : '双边2x');
-          barUnit.textContent = `${mTxt} · ${fState.includeApprox ? '含回补' : '纯净ΔOI'} (亿元)`;
+          barUnit.textContent = `${mTxt} · 加权 · ${fState.includeApprox ? '含回补' : '纯净ΔOI'} (亿元)`;
         }
 
         const tagEl = document.getElementById('flowActiveSectorTag');
@@ -2907,6 +2954,7 @@
         renderHeatmap();
         renderSectorBars();
         renderSectorTrend();
+        renderDailyTrend();
         renderRankTable();
       }
 
@@ -3154,6 +3202,162 @@
         ctx.globalAlpha = 1;
       }
 
+      async function fetchFlowDaily(force) {
+        const seq = fState.reqSeq;
+        const now = Date.now();
+        if (!force && fState.daily && (now - fState.dailyFetchedAt) < 60000) {
+          renderDailyTrend();
+          return;
+        }
+        const flowBase = (AppController.getConfig().flowBase || 'http://127.0.0.1:8766').replace(/\/+$/, '');
+        const ctrl = new AbortController();
+        const tid = setTimeout(() => ctrl.abort(), 5000);
+        try {
+          const url = `${flowBase}/api/flow/daily?metric=${encodeURIComponent(fState.metric)}&includeApprox=${fState.includeApprox ? 'true' : 'false'}&limit=60`;
+          const res = await fetch(url, { cache: 'no-store', signal: ctrl.signal });
+          if (!res.ok) throw new Error('err');
+          const json = await res.json();
+          if (seq !== undefined && seq !== fState.reqSeq) return;
+          if (!json || !Array.isArray(json.days)) throw new Error('empty');
+          fState.daily = json;
+        } catch {
+          if (seq !== undefined && seq !== fState.reqSeq) return;
+          fState.daily = buildSimDailyData();
+        } finally {
+          clearTimeout(tid);
+        }
+        fState.dailyFetchedAt = Date.now();
+        renderDailyTrend();
+      }
+
+      function buildSimDailyData() {
+        const sectors = Object.keys(SECTOR_COLORS);
+        const n = 20;
+        const days = [];
+        const base = new Date();
+        const pad2 = v => String(v).padStart(2, '0');
+        for (let i = n - 1; i >= 0; i--) {
+          const dt = new Date(base.getTime() - i * 86400000);
+          days.push(`${dt.getFullYear()}-${pad2(dt.getMonth() + 1)}-${pad2(dt.getDate())}`);
+        }
+        const wave = (si, i) => Math.sin((si + 1) * 1.7 + i * 0.42) + 0.6 * Math.cos((si + 1) * 0.9 - i * 0.31);
+        const out = sectors.map((sec, si) => {
+          let cum = 0;
+          const cumArr = [];
+          for (let i = 0; i < n; i++) {
+            cum += wave(si, i) * 1.6;
+            cumArr.push(Number(cum.toFixed(3)));
+          }
+          return { sector: sec, cum: cumArr, total: Number(cum.toFixed(3)) };
+        });
+        const marketCum = days.map((_, i) => Number(out.reduce((a, s) => a + s.cum[i], 0).toFixed(3)));
+        return {
+          source: 'sim_flow_daily',
+          simulated: true,
+          metric: fState.metric,
+          includeApprox: fState.includeApprox,
+          count: n,
+          days,
+          market: { cum: marketCum, total: marketCum[n - 1] || 0 },
+          sectors: out
+        };
+      }
+
+      function renderDailyTrend() {
+        const canvas = document.getElementById('canvasFlowDaily');
+        if (!canvas || !fState.daily) return;
+        const palette = getThemePalette();
+        const d = fState.daily;
+        const days = d.days || [];
+        const countEl = document.getElementById('flowDailyCount');
+        const unitEl = document.getElementById('flowDailyUnit');
+        const legend = document.getElementById('flowDailyLegend');
+        if (countEl) countEl.textContent = `近 ${days.length} 日`;
+        if (unitEl) {
+          const simTag = d.simulated ? '仿真预览 · ' : '';
+          unitEl.textContent = `${simTag}${fState.includeApprox ? '含回补估算' : '仅真实 ΔOI'} · 加权 (亿元)`;
+          unitEl.className = d.simulated ? 'text-[10px] font-mono text-amber-300'
+            : (fState.includeApprox ? 'text-[10px] font-mono text-amber-300' : 'text-[10px] font-mono text-emerald-400');
+        }
+
+        const isMarket = fState.dailyMode === 'market';
+        const series = isMarket
+          ? [{ label: '全市场', color: palette.cyan, arr: (d.market && d.market.cum) || [], bold: true }]
+          : (d.sectors || [])
+              .filter(s => fState.sectorFilter === 'ALL' || s.sector === fState.sectorFilter)
+              .map(s => ({ label: s.sector, color: getSectorColor(s.sector), arr: s.cum || [], bold: false }));
+
+        if (legend) {
+          legend.innerHTML = series.map(s => {
+            const last = s.arr.length ? s.arr[s.arr.length - 1] : null;
+            const tail = (last === null || last === undefined) ? '' : ` ${last >= 0 ? '+' : ''}${last.toFixed(1)}`;
+            return `<span class="inline-flex items-center gap-1 text-slate-300"><i class="inline-block w-2.5 h-0.5" style="background:${s.color}"></i>${s.label}${tail}</span>`;
+          }).join('');
+        }
+
+        const rect = canvas.getBoundingClientRect();
+        const w = Math.max(120, rect.width || 340), h = Math.max(90, rect.height || 150);
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr);
+        const ctx = canvas.getContext('2d');
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.clearRect(0, 0, w, h);
+
+        const pad = { l: 44, r: 10, t: 10, b: 18 };
+        const pw = w - pad.l - pad.r, ph = h - pad.t - pad.b;
+        let minV = 0, maxV = 0;
+        series.forEach(s => s.arr.forEach(v => {
+          if (v !== null && v !== undefined) { minV = Math.min(minV, v); maxV = Math.max(maxV, v); }
+        }));
+        const span = Math.max(0.8, maxV - minV);
+        minV -= span * 0.12; maxV += span * 0.12;
+        const n = Math.max(1, days.length);
+        const toX = i => n === 1 ? pad.l + pw / 2 : pad.l + (i / (n - 1)) * pw;
+        const toY = v => pad.t + ph - ((v - minV) / Math.max(1e-6, maxV - minV)) * ph;
+
+        const zy = toY(0);
+        ctx.strokeStyle = palette.zeroLine;
+        ctx.setLineDash([3, 3]);
+        ctx.beginPath(); ctx.moveTo(pad.l, zy); ctx.lineTo(w - pad.r, zy); ctx.stroke();
+        ctx.setLineDash([]);
+
+        ctx.textAlign = 'center';
+        const tStep = Math.max(1, Math.ceil(n / 6));
+        for (let i = 0; i < n; i += tStep) {
+          ctx.fillStyle = palette.secondary;
+          ctx.font = '10px "JetBrains Mono", monospace';
+          ctx.fillText((days[i] || '').slice(5), toX(i), h - 4);
+        }
+
+        series.forEach(s => {
+          if (!s.arr.length) return;
+          ctx.strokeStyle = s.color;
+          ctx.lineWidth = s.bold ? 2.2 : 1.7;
+          ctx.globalAlpha = 0.95;
+          ctx.beginPath();
+          let started = false, lx = 0, ly = 0;
+          s.arr.forEach((v, i) => {
+            if (v === null || v === undefined) return;
+            const x = toX(i), y = toY(v);
+            if (!started) { ctx.moveTo(x, y); started = true; } else { ctx.lineTo(x, y); }
+            lx = x; ly = y;
+          });
+          ctx.stroke();
+          if (started) {
+            ctx.fillStyle = s.color;
+            ctx.beginPath(); ctx.arc(lx, ly, 2.4, 0, Math.PI * 2); ctx.fill();
+          }
+        });
+        ctx.globalAlpha = 1;
+
+        ctx.font = '10px "JetBrains Mono", monospace';
+        ctx.fillStyle = palette.tick;
+        ctx.textAlign = 'right';
+        ctx.fillText(maxV.toFixed(1), pad.l - 5, pad.t + 8);
+        ctx.fillText('0.0', pad.l - 5, zy + 3);
+        ctx.fillText(minV.toFixed(1), pad.l - 5, pad.t + ph);
+      }
+
       function renderRankTable() {
         const tbody = document.getElementById('flowRankTableBody');
         if (!tbody || !fState.data) return;
@@ -3166,7 +3370,7 @@
           const natCol = s.nature === '多增' ? 'text-rose-400' : (s.nature === '空增' ? 'text-[#4BC5F4]' : (s.nature === '持平' ? 'text-slate-500' : 'text-amber-300'));
           return `
             <tr class="hover:bg-[#141C2E]/80 transition">
-              <td class="py-1.5 px-2 text-left"><b class="text-white">${s.symbol}</b> <span class="text-slate-400">${s.name}</span></td>
+              <td class="py-1.5 px-2 text-left"><b class="text-white">${s.symbol}</b> <span class="text-slate-400">${s.name}</span><span class="ml-1 px-1 py-[1px] rounded bg-[#38BDF8]/15 border border-[#38BDF8]/35 text-[9px] text-[#38BDF8] align-middle" title="价格与持仓按全部挂牌合约持仓加权">加权</span></td>
               <td class="py-1.5 px-1 text-slate-200">${s.price}</td>
               <td class="py-1.5 px-1 ${s.chgPct >= 0 ? 'text-rose-400' : 'text-emerald-400'}">${s.chgPct >= 0 ? '+' : ''}${s.chgPct.toFixed(2)}%</td>
               <td class="py-1.5 px-1 ${s.dayDeltaOi >= 0 ? 'text-amber-200' : 'text-slate-400'}">${s.dayDeltaOi >= 0 ? '+' : ''}${s.dayDeltaOi}</td>
@@ -3269,6 +3473,18 @@
           });
         });
 
+        document.querySelectorAll('#flowDailyModeTabs button').forEach(btn => {
+          btn.addEventListener('click', () => {
+            fState.dailyMode = btn.dataset.dmode;
+            document.querySelectorAll('#flowDailyModeTabs button').forEach(b => {
+              b.className = b.dataset.dmode === fState.dailyMode
+                ? 'px-1.5 py-0.5 rounded bg-[#2563EB] text-white font-semibold cursor-pointer'
+                : 'px-1.5 py-0.5 rounded text-slate-400 hover:text-white cursor-pointer';
+            });
+            renderDailyTrend();
+          });
+        });
+
         const canvas = document.getElementById('canvasFlowHeatmap');
         const hud = document.getElementById('flowHoverHud');
         canvas.addEventListener('mousemove', e => {
@@ -3312,7 +3528,7 @@
           if (row && mx >= fState.cellLayout.w - 36) AppController.jumpToSurfaceSymbol(row.item.symbol);
         });
         window.addEventListener('resize', () => {
-          if (fState.activeModule === 'flow' && fState.data) { renderHeatmap(); renderSectorTrend(); }
+          if (fState.activeModule === 'flow' && fState.data) { renderHeatmap(); renderSectorTrend(); renderDailyTrend(); }
         });
       }
 
@@ -3322,6 +3538,7 @@
         renderHeatmap();
         renderSectorBars();
         renderSectorTrend();
+        renderDailyTrend();
       }
 
       return { init, setActive, fetchFlowData, refreshTheme };
@@ -3331,10 +3548,7 @@
     const AppController = (() => {
       const CFG_KEY = 'opt3d_bridge_cfg_v2';
       const THEME_KEY = 'opt3d_theme_v1';
-      const isLocalRuntime = location.protocol === 'file:' || ['127.0.0.1', 'localhost'].includes(location.hostname);
-      let cfg = isLocalRuntime
-        ? { optBase: 'http://127.0.0.1:8765', flowBase: 'http://127.0.0.1:8766' }
-        : { optBase: 'https://xuechao-options-3d-surface.onrender.com', flowBase: 'https://xuechao-options-3d-flow.onrender.com' };
+      let cfg = { optBase: 'http://127.0.0.1:8765', flowBase: 'http://127.0.0.1:8766' };
       try {
         const s = JSON.parse(localStorage.getItem(CFG_KEY) || 'null');
         if (s) cfg = Object.assign(cfg, s);
@@ -3346,7 +3560,8 @@
         derived_chg: { text: '置信: 昨收反推', cls: 'px-1.5 py-0.5 rounded bg-[#4BC5F4]/15 border border-[#4BC5F4]/35 text-[#4BC5F4] font-mono text-[10px]' },
         approx_fallback: { text: '⚠ 近似兜底(已虚化)', cls: 'px-1.5 py-0.5 rounded bg-rose-500/20 border border-rose-500/45 text-rose-300 font-mono text-[10px]' },
         manual: { text: '置信: 手动快照', cls: 'px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-500/35 text-amber-300 font-mono text-[10px]' },
-        session: { text: '置信: 会话初始', cls: 'px-1.5 py-0.5 rounded bg-slate-700/40 border border-slate-600/50 text-slate-300 font-mono text-[10px]' }
+        session: { text: '置信: 会话初始', cls: 'px-1.5 py-0.5 rounded bg-slate-700/40 border border-slate-600/50 text-slate-300 font-mono text-[10px]' },
+        sim: { text: '⚠ 仿真数据', cls: 'px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-500/45 text-amber-300 font-mono text-[10px]' }
       };
 
       const state = {
@@ -3483,7 +3698,12 @@
       }
 
       async function syncSurface(sym, forceNoCache) {
-        if (state.syncing) return;
+        if (state.syncing) {
+          // 记录最后一次点击，当前请求结束后自动跟进，避免快速切品种被静默丢弃
+          state.pendingSymbol = sym;
+          state.pendingForce = !!forceNoCache;
+          return;
+        }
         state.syncing = true;
         const lbl = document.getElementById('syncBtnLabel');
         const icon = document.getElementById('syncIcon');
@@ -3534,6 +3754,11 @@
           state.syncing = false;
           if (lbl) lbl.textContent = '手动刷新';
           if (icon) icon.classList.remove('animate-spin');
+          const nextSym = state.pendingSymbol;
+          const nextForce = state.pendingForce;
+          state.pendingSymbol = null;
+          state.pendingForce = false;
+          if (nextSym && nextSym !== state.symbol) syncSurface(nextSym, nextForce);
         }
       }
 
@@ -3650,9 +3875,9 @@
         const xTicks = state.xAxis === 'delta'
           ? [
               { label: '10D Put', wx: -halfW },
-              { label: '25D Put', wx: -halfW * 0.5 },
+              { label: '30D Put', wx: -halfW * 0.5 },
               { label: 'ATM 50D', wx: 0 },
-              { label: '25D Call', wx: halfW * 0.5 },
+              { label: '30D Call', wx: halfW * 0.5 },
               { label: '10D Call', wx: halfW }
             ]
           : (state.xAxis === 'moneyness'
@@ -3671,7 +3896,8 @@
         for (let j = 0; j < ny; j++) {
           const ex = expiries[Math.min(j, expiries.length - 1)];
           const nextEx = j < ny - 1 ? expiries[Math.min(j + 1, expiries.length - 1)] : null;
-          const bEx = baseExpiries.find(b => b.contract === ex.contract) || baseExpiries[Math.min(j, baseExpiries.length - 1)];
+          const bEx = baseExpiries.find(b => b.contract === ex.contract)
+            || (state.baselineMode === 'open' ? null : baseExpiries[Math.min(j, baseExpiries.length - 1)]);
           const T = getExpiryT(ex);
           const F = ex.forward;
           const wz = halfD - (2 * halfD * j) / Math.max(1, ny - 1);
@@ -3909,7 +4135,10 @@
             btnDelta.textContent = '切换 ΔIV 漂移着色';
           }
         } else {
-          titleEl.textContent = state.zMetric === 'iv' ? 'IV (%)' : state.zMetric.toUpperCase();
+          // 色标标题必须跟随实际着色指标（cMetric），而不是纵轴指标（zMetric）
+          const cTitle = state.cMetric === 'gamma' ? 'Gamma (×1e3)'
+            : (state.cMetric === 'silk' ? 'IV (%)' : (state.zMetric === 'iv' ? 'IV (%)' : state.zMetric.toUpperCase()));
+          titleEl.textContent = cTitle;
           maxEl.textContent = cMax.toFixed(1);
           midEl.textContent = ((cMin + cMax) * 0.5).toFixed(1);
           minEl.textContent = cMin.toFixed(1);
@@ -3921,7 +4150,7 @@
 
       function updateKpiAndDrift(expiries, baseExpiries, maxUpBp, maxDnBp, focusInfo, putWall, callWall, r) {
         const f = expiries[0];
-        const bf = baseExpiries.find(b => b.contract === f.contract) || baseExpiries[0];
+        const bf = baseExpiries.find(b => b.contract === f.contract);
         const curM = computeSliceMetrics(f, r);
 
         let dF = 0, dAtmBp = 0, dRrBp = 0, dBfBp = 0;
@@ -3933,8 +4162,12 @@
           dBfBp = Math.round((curM.bf - baseM.bf) * 100);
         }
 
-        state.deltaAtmHistory.push(dAtmBp);
-        if (state.deltaAtmHistory.length > 36) state.deltaAtmHistory.shift();
+        // 只在拿到新行情时追加，主题/轴切换等界面重建不再重复计数
+        if (state.deltaSource !== state.raw) {
+          state.deltaSource = state.raw;
+          state.deltaAtmHistory.push(dAtmBp);
+          if (state.deltaAtmHistory.length > 36) state.deltaAtmHistory.shift();
+        }
         Charts2D.drawDeltaSpark(state.deltaAtmHistory);
 
         document.getElementById('kpiFrontCode').textContent = f.contract;
@@ -4026,7 +4259,8 @@
         selEl.innerHTML = expiries.map((ex, idx) => `<option value="${idx}" ${idx === state.selectedExpiryIdx ? 'selected' : ''}>${ex.contract} (${state.timeMode === 'trading' ? (ex.tradingDte || ex.dte) + 'T' : ex.dte + 'd'})</option>`).join('');
         const curEx = expiries[state.selectedExpiryIdx];
         const origEx = state.processedExpiries[state.selectedExpiryIdx] || curEx;
-        const curBase = baseExpiries.find(b => b.contract === curEx.contract) || baseExpiries[state.selectedExpiryIdx];
+        const curBase = baseExpiries.find(b => b.contract === curEx.contract)
+          || (state.baselineMode === 'open' ? null : baseExpiries[state.selectedExpiryIdx]);
         const hv20 = (state.raw && state.raw.hv) ? state.raw.hv.hv20 : null;
 
         document.getElementById('chart2dRmse').textContent = `加权RMSE: ${curEx.svi.rmseBp || 0} bp`;

@@ -36,8 +36,6 @@ from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-FLOW_DATA_DIR = os.environ.get("FLOW_DATA_DIR", BASE_DIR)
-os.makedirs(FLOW_DATA_DIR, exist_ok=True)
 MARGIN_OVERRIDE_PATH = os.path.join(BASE_DIR, "margin_overrides.json")
 
 app = FastAPI(title="Commodity Futures Intraday Fund Flow Bridge v3.0 (Pure Signal Edition)")
@@ -361,16 +359,22 @@ def build_day_schedule(granularity: int, session_mode: str = "full") -> List[str
     step = max(1, int(granularity))
     slots: List[str] = []
 
-    def add_range(start_m: int, end_m: int):
+    def fmt(m: int) -> str:
+        return f"{(m // 60) % 24:02d}:{m % 60:02d}"
+
+    def add_range(start_m: int, end_m: int, include_end: bool = True):
         m = start_m
         while m < end_m:
-            h = (m // 60) % 24
-            mn = m % 60
-            slots.append(f"{h:02d}:{mn:02d}")
+            slots.append(fmt(m))
             m += step
+        # 收盘分钟（10:15/11:30/15:00/02:30）同样是有效采样点，必须与落桶规则保持一致
+        if include_end:
+            end_s = fmt(end_m)
+            if not slots or slots[-1] != end_s:
+                slots.append(end_s)
 
     if session_mode != "day":
-        add_range(21 * 60, 24 * 60)
+        add_range(21 * 60, 24 * 60, include_end=False)  # 24:00 非法，交给次日 00:00 段
         add_range(0, 2 * 60 + 30)
     add_range(9 * 60, 10 * 60 + 15)
     add_range(10 * 60 + 30, 11 * 60 + 30)
@@ -388,8 +392,13 @@ def reset_for_new_trading_day(trading_day: str, market_status: str):
     flow_state["rolloverFilteredCount"] = 0
 
 
+# 缓存口径版本：v2 = 全合约持仓加权；旧版为主力单合约，加载/补档时一律跳过避免口径混算
+CACHE_SCHEMA_VERSION = 2
+CACHE_BASIS = "all_contract_weighted"
+
+
 def get_cache_path(trading_day: str) -> str:
-    return os.path.join(FLOW_DATA_DIR, f"flow_cache_{trading_day}.json")
+    return os.path.join(BASE_DIR, f"flow_cache_{trading_day}.json")
 
 
 def snapshot_for_disk() -> Tuple[str, dict]:
@@ -399,7 +408,10 @@ def snapshot_for_disk() -> Tuple[str, dict]:
         "tradingDay": trading_day,
         "savedAt": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
         "backfilled": flow_state["backfilled"],
+        "backfilledCount": flow_state["backfilledCount"],
         "rolloverFilteredCount": flow_state["rolloverFilteredCount"],
+        "schemaVersion": CACHE_SCHEMA_VERSION,
+        "basis": CACHE_BASIS,
         "timestamps": list(flow_state["timestamps"]),
         "symbols": copy.deepcopy(flow_state["symbols"]),
     }
@@ -424,17 +436,28 @@ def save_cache_if_needed(force: bool = False):
     now_ts = time.time()
     if not force and (now_ts - last_save_ts < 25.0):
         return
-    last_save_ts = now_ts
     with state_lock:
-        if not flow_state["symbols"] and not force:
+        # 盘前/空状态绝不落盘：避免写出全 0 的当日或次日缓存，干扰次日首采
+        if not flow_state["symbols"]:
+            return
+        if not any(sd.get("buckets") for sd in flow_state["symbols"].values()):
             return
         tday, payload = snapshot_for_disk()
+    last_save_ts = now_ts
     write_snapshot_to_disk(tday, payload)
+    try:
+        refresh_today_daily_summary()
+    except Exception:
+        pass
 
 
 def flush_on_exit(*_args):
     """进程退出或 Ctrl+C 时立刻落盘，防止丢失最后 25 秒实时数据"""
     try:
+        with state_lock:
+            has_data = bool(flow_state["symbols"])
+        if not has_data:
+            return
         save_cache_if_needed(force=True)
         print("\n[安全落盘] 已保存当日资金流向分时缓存。")
     except Exception:
@@ -449,7 +472,7 @@ def load_today_cache(info: dict) -> bool:
     path = get_cache_path(target_day)
 
     if not os.path.exists(path) and info["isFrozen"]:
-        candidates = sorted(glob.glob(os.path.join(FLOW_DATA_DIR, "flow_cache_*.json")), reverse=True)
+        candidates = sorted(glob.glob(os.path.join(BASE_DIR, "flow_cache_*.json")), reverse=True)
         if candidates:
             path = candidates[0]
 
@@ -460,6 +483,15 @@ def load_today_cache(info: dict) -> bool:
     try:
         with open(path, "r", encoding="utf-8") as f:
             saved = json.load(f)
+        if int(saved.get("schemaVersion", 0)) != CACHE_SCHEMA_VERSION:
+            print(f"[缓存跳过] {os.path.basename(path)} 为旧口径缓存（非全合约加权），已忽略")
+            reset_for_new_trading_day(target_day, info["status"])
+            return False
+        if not saved.get("symbols") or not any(
+            (sd or {}).get("buckets") for sd in (saved.get("symbols") or {}).values()
+        ):
+            reset_for_new_trading_day(target_day, info["status"])
+            return False
         if isinstance(saved.get("timestamps"), list):
             flow_state["tradingDay"] = saved.get("tradingDay", target_day)
             flow_state["marketStatus"] = info["status"]
@@ -479,52 +511,264 @@ def load_today_cache(info: dict) -> bool:
     return False
 
 
-def fetch_all_futures_sina() -> Tuple[Dict[str, dict], int]:
-    """单次批量直连新浪 hq.sinajs.cn 拉取全市场 63 个主力连续合约行情"""
-    t0 = time.time()
-    codes = [f"nf_{sym}0" for sym in SYMBOL_INFO.keys()]
-    url = f"https://hq.sinajs.cn/list={','.join(codes)}"
-    resp = get_http().get(url, headers={"Referer": "https://finance.sina.com.cn"}, timeout=6)
-    resp.encoding = "gbk"
-    text = resp.text
+# ==================== 日度累计资金趋势归档 ====================
+# 把每个交易日的分时桶按板块/全市场汇总成当日净流，供前端画日度累计曲线
+daily_io_lock = threading.Lock()
 
-    quotes: Dict[str, dict] = {}
-    for line in text.splitlines():
-        m = re.match(r'var\s+hq_str_nf_([A-Za-z]+)0="([^"]+)"', line.strip(), re.I)
+
+def get_daily_summary_path(trading_day: str) -> str:
+    return os.path.join(BASE_DIR, f"flow_daily_{trading_day}.json")
+
+
+def summarize_flow_symbols(symbols: dict) -> dict:
+    """将某交易日分时桶聚合为全市场/板块日度净流（亿元，dep1x 为单边沉淀基准，nom 为名义）"""
+    keys = ("dep1x", "nom", "approxDep1x", "approxNom")
+    sec_map: Dict[str, dict] = {}
+    for sym, sdata in symbols.items():
+        meta = SYMBOL_INFO.get(sym)
+        if not meta:
+            continue
+        slot = sec_map.setdefault(meta["sector"], {k: 0.0 for k in keys})
+        for b in (sdata.get("buckets") or {}).values():
+            dep = to_float(b.get("depFlow"))
+            nom = to_float(b.get("nomFlow"))
+            if b.get("approx"):
+                slot["approxDep1x"] += dep
+                slot["approxNom"] += nom
+            else:
+                slot["dep1x"] += dep
+                slot["nom"] += nom
+
+    market = {k: round(sum(v[k] for v in sec_map.values()), 4) for k in keys}
+    sectors = {sec: {k: round(v[k], 4) for k in keys} for sec, v in sec_map.items()}
+    return {"market": market, "sectors": sectors}
+
+
+def write_daily_summary(trading_day: str, summary: dict):
+    payload = {
+        "tradingDay": trading_day,
+        "savedAt": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+        "schemaVersion": CACHE_SCHEMA_VERSION,
+        "basis": CACHE_BASIS,
+        "market": summary.get("market", {}),
+        "sectors": summary.get("sectors", {}),
+    }
+    path = get_daily_summary_path(trading_day)
+    tmp_path = path + ".tmp"
+    with daily_io_lock:
+        try:
+            with open(tmp_path, "w", encoding="utf-8") as f:
+                json.dump(payload, f, ensure_ascii=False)
+            os.replace(tmp_path, path)
+        except Exception:
+            pass
+
+
+def refresh_today_daily_summary():
+    with state_lock:
+        if not flow_state["symbols"]:
+            return
+        # 尚未产生任何分时桶（盘前/刚启动）时不写 0 值日度，避免污染累计曲线
+        if not any(sd.get("buckets") for sd in flow_state["symbols"].values()):
+            return
+        day = flow_state["tradingDay"]
+        summary = summarize_flow_symbols(flow_state["symbols"])
+    write_daily_summary(day, summary)
+
+
+def bootstrap_daily_summaries():
+    """启动时把缺少日度汇总的历史分时缓存补齐，只生成缺失的日期"""
+    for fp in sorted(glob.glob(os.path.join(BASE_DIR, "flow_cache_*.json"))):
+        m = re.search(r"flow_cache_(\d{8})\.json$", fp)
         if not m:
             continue
-        sym = m.group(1).upper()
-        if sym not in SYMBOL_INFO:
+        day = m.group(1)
+        if os.path.exists(get_daily_summary_path(day)):
             continue
-        parts = m.group(2).split(",")
-        if len(parts) < 15:
-            continue
-        px = 0.0
-        for idx in (8, 9, 10, 5):
-            v = to_float(parts[idx])
-            if v > 0:
-                px = v
-                break
-        if px <= 0:
+        try:
+            with open(fp, "r", encoding="utf-8") as f:
+                saved = json.load(f)
+            # 旧版主力单合约口径的历史缓存不得重算成日度，避免累计曲线口径断裂
+            if int(saved.get("schemaVersion", 0)) != CACHE_SCHEMA_VERSION:
+                continue
+            symbols = saved.get("symbols") or {}
+            if symbols:
+                write_daily_summary(day, summarize_flow_symbols(symbols))
+                print(f"[日度归档] 已从 {os.path.basename(fp)} 生成日度汇总")
+        except Exception:
             continue
 
-        prev_settle = 0.0
-        for idx in (10, 5, 8):
+
+# ==================== 全合约持仓加权行情 ====================
+# 口径：品种沉淀资金/资金流 = 全部挂牌月份合约的持仓合计 × 持仓加权价 × 乘数 × 保证金率
+_contract_cache = {"day": "", "map": {}}
+_contract_lock = threading.Lock()
+
+
+def generate_candidate_yymms(months_ahead: int = 13) -> List[str]:
+    today = date.today()
+    out = []
+    for offset in range(0, months_ahead + 1):
+        total_m = today.year * 12 + (today.month - 1) + offset
+        out.append(f"{total_m // 12 % 100:02d}{total_m % 12 + 1:02d}")
+    return out
+
+
+def _fetch_quote_text(codes: List[str]) -> str:
+    url = "https://hq.sinajs.cn/list=" + ",".join(f"nf_{c}" for c in codes)
+    resp = get_http().get(url, headers={"Referer": "https://finance.sina.com.cn"}, timeout=6)
+    resp.encoding = "gbk"
+    return resp.text
+
+
+def _parse_quote_line(line: str):
+    m = re.match(r'var\s+hq_str_nf_([A-Za-z0-9]+)="([^"]*)"', line.strip(), re.I)
+    if not m or not m.group(2):
+        return None, None
+    return m.group(1).upper(), m.group(2).split(",")
+
+
+def _pick_field(parts: List[str], idxs) -> float:
+    for idx in idxs:
+        if idx < len(parts):
             v = to_float(parts[idx])
             if v > 0:
-                prev_settle = v
-                break
+                return v
+    return 0.0
 
-        oi = to_float(parts[13])
-        vol = to_float(parts[14])
-        if oi < 0:
+
+def load_contract_map() -> Dict[str, List[str]]:
+    """发现每个品种当前挂牌的全部月份合约（按交易日缓存，日内不再重复发现）"""
+    day = date.today().strftime("%Y%m%d")
+    with _contract_lock:
+        if _contract_cache["day"] == day and _contract_cache["map"]:
+            return _contract_cache["map"]
+
+    candidates = [f"{sym}{ym}" for sym in SYMBOL_INFO for ym in generate_candidate_yymms()]
+    found: Dict[str, List[str]] = {}
+
+    def _probe(chunk: List[str]):
+        valid = []
+        try:
+            text = _fetch_quote_text(chunk)
+        except Exception:
+            return valid, False
+        for line in text.splitlines():
+            code, parts = _parse_quote_line(line)
+            if not code or not parts or len(parts) < 15:
+                continue
+            m = re.match(r"([A-Za-z]+)\d{4}$", code)
+            if not m or m.group(1).upper() not in SYMBOL_INFO:
+                continue
+            if to_float(parts[13]) <= 0:
+                continue
+            valid.append(code)
+        return valid, True
+
+    chunks = [candidates[i:i + 60] for i in range(0, len(candidates), 60)]
+    all_ok = True
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        for valid, ok in pool.map(_probe, chunks):
+            all_ok = all_ok and ok
+            for code in valid:
+                sym = re.match(r"([A-Za-z]+)\d{4}$", code).group(1).upper()
+                found.setdefault(sym, []).append(code)
+
+    cmap = {s: sorted(set(c)) for s, c in found.items() if c}
+    with _contract_lock:
+        _contract_cache["incomplete"] = not all_ok
+        if cmap and all_ok:
+            _contract_cache["day"] = day
+            _contract_cache["map"] = cmap
+    if cmap and all_ok:
+        print(f"[合约发现] 全合约加权：{len(cmap)} 品种 / {sum(len(v) for v in cmap.values())} 个合约")
+    return cmap
+
+
+def fetch_all_futures_sina() -> Tuple[Dict[str, dict], int]:
+    """批量拉取全部月份合约，按持仓加权聚合出各品种的加权价格与全合约持仓合计"""
+    t0 = time.time()
+    cmap = load_contract_map()
+
+    rows_by_sym: Dict[str, List[Tuple[float, float, float, float]]] = {}
+    all_codes = [c for codes in cmap.values() for c in codes]
+    chunks = [all_codes[i:i + 60] for i in range(0, len(all_codes), 60)]
+
+    def _fetch(chunk):
+        out = []
+        try:
+            text = _fetch_quote_text(chunk)
+        except Exception:
+            return out, False
+        for line in text.splitlines():
+            code, parts = _parse_quote_line(line)
+            if not code or not parts or len(parts) < 15:
+                continue
+            m = re.match(r"([A-Za-z]+)\d{4}$", code)
+            if not m or m.group(1).upper() not in SYMBOL_INFO:
+                continue
+            px = _pick_field(parts, (8, 9, 10, 5))
+            oi = to_float(parts[13])
+            if px <= 0 or oi <= 0:
+                continue
+            prev_s = _pick_field(parts, (10, 5, 8))
+            out.append((m.group(1).upper(), px, prev_s, oi, to_float(parts[14])))
+        return out, True
+
+    all_ok = True
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        for rows, ok in pool.map(_fetch, chunks):
+            all_ok = all_ok and ok
+            for sym, px, prev_s, oi, vol in rows:
+                rows_by_sym.setdefault(sym, []).append((px, prev_s, oi, vol))
+
+    quotes: Dict[str, dict] = {}
+    for sym, rows in rows_by_sym.items():
+        total_oi = sum(r[2] for r in rows)
+        if total_oi <= 0:
             continue
+        w_px = sum(r[0] * r[2] for r in rows) / total_oi
+        w_prev = sum((r[1] if r[1] > 0 else r[0]) * r[2] for r in rows) / total_oi
         quotes[sym] = {
-            "price": px,
-            "prevSettle": prev_settle,
-            "oi": oi,
-            "vol": vol,
+            "price": w_px,
+            "prevSettle": w_prev if w_prev > 0 else w_px,
+            "oi": total_oi,
+            "vol": sum(r[3] for r in rows),
+            "contractCount": len(rows),
         }
+
+    # 兜底：仅当合约发现完整、且本轮回包完整时才用主力连续；否则宁可本轮跳过，
+    # 避免主力单合约持仓（往往只有全合约的 60%）混进全合约口径触发假换月
+    with _contract_lock:
+        discovery_ok = not _contract_cache.get("incomplete", False)
+    missing = [s for s in SYMBOL_INFO if s not in quotes] if (all_ok and discovery_ok) else []
+    if missing:
+        try:
+            text = _fetch_quote_text([f"{s}0" for s in missing])
+            for line in text.splitlines():
+                m = re.match(r'var\s+hq_str_nf_([A-Za-z]+)0="([^"]+)"', line.strip(), re.I)
+                if not m:
+                    continue
+                sym = m.group(1).upper()
+                if sym not in SYMBOL_INFO:
+                    continue
+                parts = m.group(2).split(",")
+                if len(parts) < 15:
+                    continue
+                px = _pick_field(parts, (8, 9, 10, 5))
+                oi = to_float(parts[13])
+                if px <= 0 or oi <= 0:
+                    continue
+                prev_s = _pick_field(parts, (10, 5, 8))
+                quotes[sym] = {
+                    "price": px,
+                    "prevSettle": prev_s if prev_s > 0 else px,
+                    "oi": oi,
+                    "vol": to_float(parts[14]),
+                    "contractCount": 1,
+                }
+        except Exception:
+            pass
 
     elapsed_ms = int((time.time() - t0) * 1000)
     return quotes, elapsed_ms
@@ -592,6 +836,7 @@ def poll_once(force_snapshot: bool = False) -> dict:
                             "lastOi": oi,
                             "lastPrice": px,
                             "lastVol": vol,
+                            "contractCount": int(q.get("contractCount") or 0),
                             "buckets": {},
                         }
                         flow_state["symbols"][sym] = sdata
@@ -601,8 +846,13 @@ def poll_once(force_snapshot: bool = False) -> dict:
                     d_oi = oi - prev_oi
                     d_p = px - prev_px
 
+                    # 挂牌合约数变化（新合约上市/旧合约摘牌）同样会让总持仓跳变，需重置基准而不是记成资金流
+                    prev_cc = int(sdata.get("contractCount") or 0)
+                    cur_cc = int(q.get("contractCount") or 0)
+                    contract_changed = bool(prev_cc and cur_cc and prev_cc != cur_cc)
+
                     # 主力连续合约换月 / 脏帧突变守卫
-                    is_rollover_or_dirty = False
+                    is_rollover_or_dirty = contract_changed
                     if prev_oi > 100 and abs(d_oi) / prev_oi > 0.25:
                         is_rollover_or_dirty = True
                     elif prev_px > 0 and abs(d_p) / prev_px > 0.12:
@@ -615,6 +865,7 @@ def poll_once(force_snapshot: bool = False) -> dict:
                         sdata["lastOi"] = oi
                         sdata["lastPrice"] = px
                         sdata["lastVol"] = vol
+                        sdata["contractCount"] = cur_cc or prev_cc
                         continue
 
                     # 基准存单边 1x 沉淀资金(亿元)与名义资金(亿元)，响应时按 deposit2x/deposit1x/nominal 动态输出
@@ -1066,6 +1317,90 @@ def get_flow_snapshot(
         }
 
 
+@app.get("/api/flow/daily")
+def get_flow_daily(
+    metric: str = Query("deposit2x", description="资金口径: deposit2x | deposit1x | nominal"),
+    includeApprox: bool = Query(False, description="是否叠加回补热度估算(默认仅真实 ΔOI)"),
+    limit: int = Query(60, ge=5, le=250, description="返回最近多少个交易日"),
+):
+    """按交易日聚合的日度净流与累计曲线（全市场 + 7 大板块）"""
+    m_key = str(metric).lower()
+    if m_key == "nominal":
+        use_nominal, scale = True, 1.0
+    elif m_key in ("deposit1x", "deposit"):
+        use_nominal, scale = False, 1.0
+    else:
+        m_key = "deposit2x"
+        use_nominal, scale = False, 2.0
+
+    with state_lock:
+        today_day = flow_state["tradingDay"]
+        today_summary = summarize_flow_symbols(flow_state["symbols"]) if flow_state["symbols"] else None
+
+    records: Dict[str, dict] = {}
+    for fp in sorted(glob.glob(os.path.join(BASE_DIR, "flow_daily_*.json"))):
+        m = re.search(r"flow_daily_(\d{8})\.json$", fp)
+        if not m:
+            continue
+        try:
+            with open(fp, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            # 只纳入全合约加权口径（v2）的日度记录，旧口径历史不混入累计
+            if int(data.get("schemaVersion", 0)) != CACHE_SCHEMA_VERSION:
+                continue
+            records[m.group(1)] = data
+        except Exception:
+            continue
+    if today_summary:
+        records[today_day] = {
+            "tradingDay": today_day,
+            "schemaVersion": CACHE_SCHEMA_VERSION,
+            "basis": CACHE_BASIS,
+            **today_summary,
+        }
+
+    days = sorted(records.keys())[-limit:]
+
+    def _pick(node: dict) -> float:
+        if not node:
+            return 0.0
+        v = to_float(node.get("nom")) if use_nominal else to_float(node.get("dep1x"))
+        if includeApprox:
+            v += to_float(node.get("approxNom")) if use_nominal else to_float(node.get("approxDep1x"))
+        return v * scale if not use_nominal else v
+
+    def _cum(arr: List[float]) -> List[float]:
+        out, acc = [], 0.0
+        for v in arr:
+            acc += v
+            out.append(round(acc, 3))
+        return out
+
+    market_daily = [round(_pick(records[d].get("market", {})), 3) for d in days]
+    sectors_out = []
+    for sec in SECTORS_ORDER:
+        daily = [round(_pick((records[d].get("sectors") or {}).get(sec, {})), 3) for d in days]
+        sectors_out.append({
+            "sector": sec,
+            "daily": daily,
+            "cum": _cum(daily),
+            "total": round(sum(daily), 3),
+        })
+
+    return {
+        "source": "flow_daily_v2",
+        "schemaVersion": CACHE_SCHEMA_VERSION,
+        "basis": CACHE_BASIS,
+        "metric": m_key,
+        "includeApprox": includeApprox,
+        "tradingDay": today_day,
+        "count": len(days),
+        "days": [f"{d[:4]}-{d[4:6]}-{d[6:]}" for d in days],
+        "market": {"daily": market_daily, "cum": _cum(market_daily), "total": round(sum(market_daily), 3)},
+        "sectors": sectors_out,
+    }
+
+
 def startup_init():
     ov_cnt = load_margin_overrides()
     flow_state["marginOverridesCount"] = ov_cnt
@@ -1088,6 +1423,7 @@ def startup_init():
     if info["status"] != "PRE_OPEN":
         threading.Thread(target=backfill_from_sina_5m, daemon=True).start()
 
+    threading.Thread(target=bootstrap_daily_summaries, daemon=True).start()
     threading.Thread(target=background_poller, daemon=True).start()
     print("[接口] 健康检查: http://127.0.0.1:8766/health")
     print("[接口] 资金热力: http://127.0.0.1:8766/api/flow?granularity=5&metric=deposit2x&session=full&includeApprox=false\n")
@@ -1105,4 +1441,4 @@ if __name__ == "__main__":
         signal.signal(signal.SIGTERM, _handle_sig)
 
     startup_init()
-    uvicorn.run(app, host=os.environ.get("HOST", "127.0.0.1"), port=int(os.environ.get("PORT", "8766")))
+    uvicorn.run(app, host="127.0.0.1", port=8766)

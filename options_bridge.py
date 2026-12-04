@@ -27,7 +27,7 @@ import calendar
 import threading
 from datetime import datetime, date, timedelta
 from typing import Dict, List, Optional, Tuple
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from concurrent.futures import ThreadPoolExecutor, ProcessPoolExecutor, as_completed
 
 import numpy as np
 from scipy.stats import norm
@@ -37,7 +37,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-SNAPSHOT_DIR = os.environ.get("OPTIONS_SNAPSHOT_DIR", os.path.join(BASE_DIR, "surface_snapshots"))
+SNAPSHOT_DIR = os.path.join(BASE_DIR, "surface_snapshots")
 os.makedirs(SNAPSHOT_DIR, exist_ok=True)
 
 app = FastAPI(title="Commodity Options 3D IV Surface Bridge v6.0 (Institutional Quant Edition)")
@@ -243,7 +243,8 @@ SYMBOL_META: Dict[str, dict] = {
     sym: {
         "name": name,
         "exchange": ex,
-        "sina_product": f"{sym.lower()}_o",
+        # 郑商所期权接口的 product 不带 _o 后缀，其余交易所需要（否则返回空报价）
+        "sina_product": sym.lower() if ex == "CZCE" else f"{sym.lower()}_o",
         "sina_ex": sina_ex,
         "mult": mult,
         "style": style,
@@ -256,6 +257,49 @@ SURFACE_CACHE: Dict[Tuple[str, str], Tuple[float, dict]] = {}
 HV_CACHE: Dict[str, Tuple[float, dict]] = {}
 CACHE_TTL = 20.0
 HV_CACHE_TTL = 900.0  # 15 分钟缓存日K历史波动率
+
+# 昨结算/昨收价缓存：同一交易日内该字段不变，重复刷新时避免重复请求新浪
+PREV_PX_CACHE: Dict[str, Tuple[float, float]] = {}
+PREV_PX_CACHE_TTL = 600.0
+_prev_px_lock = threading.Lock()
+
+# 合约列表缓存：日内合约挂牌结构稳定，避免每次刷新都抓列表页
+_DISCOVERY_CACHE: Dict[str, Tuple[float, str, str, list]] = {}
+DISCOVERY_CACHE_TTL = 600.0
+
+# 快照归档类型：intraday=盘中按需快照，eod=收盘批量归档（仅 eod 参与隐波分位计算）
+# 用线程局部标记，避免批量归档期间把并发用户请求的快照也误标成 eod
+_archive_local = threading.local()
+
+
+def archive_kind() -> str:
+    return getattr(_archive_local, "kind", "intraday")
+
+# 昨收由行情行涨跌幅反推（新浪期权接口无昨收字段，hq 接口也不返回期权）；
+# 有真实收盘归档时优先使用归档，反推仅作无归档时的兜底
+ALLOW_PREV_BACKFILL = True
+
+# 定价属于 CPU 密集型，多线程受 GIL 限制，改用常驻进程池并行各到期月计算
+_PROC_POOL = None
+_PROC_POOL_LOCK = threading.Lock()
+
+
+def get_proc_pool() -> ProcessPoolExecutor:
+    global _PROC_POOL
+    with _PROC_POOL_LOCK:
+        if _PROC_POOL is None:
+            workers = max(1, min(6, (os.cpu_count() or 4) - 1))
+            _PROC_POOL = ProcessPoolExecutor(max_workers=workers)
+        return _PROC_POOL
+
+
+def prewarm_proc_pool():
+    """启动时预热定价进程池，避免首个曲面请求承担进程创建开销"""
+    try:
+        get_proc_pool().submit(os.getpid).result(timeout=120)
+        print("[并行] 定价进程池已就绪")
+    except Exception as e:
+        print(f"[并行] 进程池预热失败（不影响使用）: {e}")
 
 
 def resolve_symbol_meta(sym: str) -> dict:
@@ -561,16 +605,20 @@ def compute_local_iv_percentile(sym: str, cur_atm_iv: Optional[float]) -> Tuple[
     if cur_atm_iv is None:
         return None, 0
     files = sorted(glob.glob(os.path.join(SNAPSHOT_DIR, f"{sym}_*.json")))
-    hist_ivs: List[float] = []
+    records: List[Tuple[str, float]] = []
     for fp in files[-252:]:
         try:
             with open(fp, "r", encoding="utf-8") as f:
                 data = json.load(f)
             iv = extract_front_atm_iv(data.get("expiries") or [])
             if iv and 0.02 <= iv <= 2.5:
-                hist_ivs.append(iv)
+                records.append((data.get("kind", "legacy"), iv))
         except Exception:
             continue
+    # 优先只用收盘归档样本，避免盘中快照混入导致分位失真；无收盘归档时兼容旧文件
+    hist_ivs = [iv for k, iv in records if k == "eod"]
+    if not hist_ivs:
+        hist_ivs = [iv for _, iv in records]
     n = len(hist_ivs)
     if n < 3:
         return None, n
@@ -650,10 +698,24 @@ def fetch_prev_option_prices_sina(option_codes: List[str]) -> Dict[str, float]:
             query_list.append(cu)
     query_list = list(dict.fromkeys(query_list))
 
+    now_ts = time.time()
     prev_map: Dict[str, float] = {}
+    pending: List[str] = []
+    with _prev_px_lock:
+        for c in query_list:
+            cu = c.upper()
+            cached = PREV_PX_CACHE.get(cu)
+            if cached and (now_ts - cached[0] < PREV_PX_CACHE_TTL):
+                prev_map[cu] = cached[1]
+            else:
+                pending.append(c)
+
+    if not pending:
+        return prev_map
+
     sess = get_http()
-    for i in range(0, len(query_list), 50):
-        batch = query_list[i:i + 50]
+    for i in range(0, len(pending), 50):
+        batch = pending[i:i + 50]
         query = ",".join(f"nf_{c}" for c in batch)
         try:
             resp = sess.get(
@@ -680,6 +742,11 @@ def fetch_prev_option_prices_sina(option_codes: List[str]) -> Dict[str, float]:
                             break
         except Exception:
             continue
+
+    if prev_map:
+        with _prev_px_lock:
+            for k, v in prev_map.items():
+                PREV_PX_CACHE[k] = (now_ts, v)
     return prev_map
 
 
@@ -689,6 +756,12 @@ def discover_sina_contracts(symbol: str, meta: dict) -> Tuple[str, List[Tuple[da
     chosen_ex = meta["sina_ex"][0]
     found_codes: List[str] = []
     sess = get_http()
+
+    now_ts = time.time()
+    today_key = date.today().strftime("%Y%m%d")
+    cached = _DISCOVERY_CACHE.get(symbol.upper())
+    if cached and cached[1] == today_key and (now_ts - cached[0] < DISCOVERY_CACHE_TTL):
+        return cached[2], cached[3]
 
     for ex in meta["sina_ex"]:
         try:
@@ -704,6 +777,7 @@ def discover_sina_contracts(symbol: str, meta: dict) -> Tuple[str, List[Tuple[da
         except Exception:
             continue
 
+    discovered = bool(found_codes)
     if not found_codes:
         yymms = generate_candidate_yymms(13)
         found_codes = [f"{sym_l}{ym}" for ym in yymms]
@@ -725,7 +799,10 @@ def discover_sina_contracts(symbol: str, meta: dict) -> Tuple[str, List[Tuple[da
             pairs.append((exp_date, cal_dte, trd_dte, yymm, code))
 
     pairs.sort(key=lambda x: x[1])
-    return chosen_ex, pairs[:10]
+    result = pairs[:10]
+    if discovered and result:
+        _DISCOVERY_CACHE[symbol.upper()] = (now_ts, today_key, chosen_ex, result)
+    return chosen_ex, result
 
 
 def parse_strike_from_code(code: str) -> Optional[float]:
@@ -746,6 +823,7 @@ def fetch_one_tquote_sina(
     prev_fut_map: Dict[str, float],
     time_mode: str,
     prev_cal_gap: int,
+    need_prev: bool = True,
 ) -> Tuple[Optional[dict], Optional[dict], int]:
     """
     拉取单个到期月 T 型报价，返回: (live_expiry, prev_expiry, dirty_filtered_count)
@@ -800,7 +878,7 @@ def fetch_one_tquote_sina(
         bid_px = to_float(row[1])
         last_px = to_float(row[2])
         ask_px = to_float(row[3])
-        chg_px = to_float(row[6])
+        chg_pct = to_float(row[6]) or 0.0  # 索引6是涨跌幅(%)，不是昨收价
         if bid_px and ask_px and bid_px > ask_px:
             dirty_cnt += 1
             bid_px, ask_px = None, None
@@ -811,12 +889,11 @@ def fetch_one_tquote_sina(
         slot["callAsk"] = ask_px
         slot["callLast"] = last_px
         slot["callPx"] = sel_px
+        # 昨收 = 最新价 / (1 + 涨跌幅%)；百分比异常时留空，绝不用今日价硬凑
         base_px = last_px if (last_px and last_px > 0) else sel_px
-        if base_px and base_px > 0 and chg_px is not None:
-            cand = base_px - chg_px
-            if cand > 0:
-                slot["prevCallPx"] = cand
-                slot["prevCallSrc"] = "derived_chg"
+        if base_px and base_px > 0 and chg_pct > -100:
+            slot["prevCallPx"] = base_px / (1 + chg_pct / 100.0)
+            slot["prevCallSrc"] = "prev_close"
         slot["callOI"] = to_int(row[5])
         slot["vol"] += to_int(row[0]) + to_int(row[4])
 
@@ -840,7 +917,7 @@ def fetch_one_tquote_sina(
         bid_px = to_float(row[1])
         last_px = to_float(row[2])
         ask_px = to_float(row[3])
-        chg_px = to_float(row[6])
+        chg_pct = to_float(row[6]) or 0.0  # 索引6是涨跌幅(%)，不是昨收价
         if bid_px and ask_px and bid_px > ask_px:
             dirty_cnt += 1
             bid_px, ask_px = None, None
@@ -851,12 +928,11 @@ def fetch_one_tquote_sina(
         slot["putAsk"] = ask_px
         slot["putLast"] = last_px
         slot["putPx"] = sel_px
+        # 昨收 = 最新价 / (1 + 涨跌幅%)；百分比异常时留空
         base_px = last_px if (last_px and last_px > 0) else sel_px
-        if base_px and base_px > 0 and chg_px is not None:
-            cand = base_px - chg_px
-            if cand > 0:
-                slot["prevPutPx"] = cand
-                slot["prevPutSrc"] = "derived_chg"
+        if base_px and base_px > 0 and chg_pct > -100:
+            slot["prevPutPx"] = base_px / (1 + chg_pct / 100.0)
+            slot["prevPutSrc"] = "prev_close"
         slot["putOI"] = to_int(row[5])
         slot["vol"] += to_int(row[0]) + to_int(row[4])
 
@@ -873,24 +949,8 @@ def fetch_one_tquote_sina(
     if not F or F <= 0:
         return None, None, dirty_cnt
 
-    # 一级精准补抓：向新浪实时行情批量拉取 OTM 合约官方昨结算价
-    otm_codes = []
-    for row in rows_list:
-        K = row["strike"]
-        if K < F * 0.72 or K > F * 1.28:
-            continue
-        if K >= F and row["callRawCode"]:
-            otm_codes.append(row["callRawCode"])
-        elif K < F and row["putRawCode"]:
-            otm_codes.append(row["putRawCode"])
-    exact_prev_map = fetch_prev_option_prices_sina(otm_codes)
-    for row in rows_list:
-        if row["callCode"] and row["callCode"] in exact_prev_map:
-            row["prevCallPx"] = exact_prev_map[row["callCode"]]
-            row["prevCallSrc"] = "official_settle"
-        if row["putCode"] and row["putCode"] in exact_prev_map:
-            row["prevPutPx"] = exact_prev_map[row["putCode"]]
-            row["prevPutSrc"] = "official_settle"
+    # 注：新浪 hq.sinajs.cn 对期权合约返回空串，昨结只能由行情行的涨跌幅反推，
+    # 原「官方昨结批量补抓」请求永远为空且每个到期月白跑一次网络，已移除。
 
     # 1) 组装实盘最新曲面（含 Bid/Ask IV 与 Vega 供流动性加权拟合与 3D 误差棒）
     valid_strikes = []
@@ -948,6 +1008,10 @@ def fetch_one_tquote_sina(
         "strikes": valid_strikes,
     }
 
+    # 已有昨日收盘归档时无需再反推昨收曲面，直接跳过这部分定价计算
+    if not need_prev:
+        return live_expiry, None, dirty_cnt
+
     # 2) 组装上个交易日收盘/昨结「开盘基准」曲面（修正周一/节后时间差 + 置信度分级标注）
     prev_dte = dte + prev_cal_gap
     prev_trd_dte = trading_dte + 1
@@ -973,7 +1037,7 @@ def fetch_one_tquote_sina(
         p_src = row["prevCallSrc"] if cp == "C" else row["prevPutSrc"]
         p_iv = implied_vol(p_px, F_prev, K, T_prev, r_rate, cp, style) if p_px else None
         if p_iv is not None:
-            if p_src == "official_settle":
+            if p_src in ("prev_close", "official_settle"):
                 official_pts += 1
             else:
                 derived_pts += 1
@@ -988,26 +1052,11 @@ def fetch_one_tquote_sina(
 
     expiry_confidence = "official_settle" if official_pts >= max(3, len(prev_strikes) // 2) else "derived_chg"
 
-    # 四级兜底：仅当真实昨收反推点不足 4 个时启用，并显式打上 approx_fallback 低置信标记，绝不冒充真实昨收
+    # 真实昨收点不足时不再用「今日价格 + 昨日远期」硬凑：
+    # 标的隔夜跳空时该做法会把时间价值当成 IV，短月基准可被抬高数十个波动率点
     if len(prev_strikes) < 4:
         prev_strikes = []
-        expiry_confidence = "approx_fallback"
-        for row in rows_list:
-            K = row["strike"]
-            if K < F_prev * 0.70 or K > F_prev * 1.30:
-                continue
-            cp = "C" if K >= F_prev else "P"
-            px_use = (row["prevCallPx"] or row["callPx"]) if cp == "C" else (row["prevPutPx"] or row["putPx"])
-            p_iv = implied_vol(px_use, F_prev, K, T_prev, r_rate, cp, style) if px_use else None
-            if p_iv is not None:
-                prev_strikes.append({
-                    "strike": K,
-                    "callOI": row["callOI"],
-                    "putOI": row["putOI"],
-                    "vol": row["vol"],
-                    "iv": p_iv,
-                    "confidence": "approx_fallback",
-                })
+        expiry_confidence = "no_prev_data"
 
     prev_expiry = None
     if len(prev_strikes) >= 4:
@@ -1024,16 +1073,38 @@ def fetch_one_tquote_sina(
             "strikes": prev_strikes,
         }
 
+    # 合理性校验：昨收基准 ATM 与实时 ATM 偏离超过 60% 视为反推失真，直接丢弃该月基准
+    if prev_expiry:
+        def _atm_of(strikes, fwd):
+            if not strikes:
+                return None
+            return min(strikes, key=lambda z: abs(z["strike"] - fwd))["iv"]
+
+        p_atm = _atm_of(prev_strikes, F_prev)
+        l_atm = _atm_of(valid_strikes, F)
+        if p_atm and l_atm and not (0.5 <= p_atm / l_atm <= 1.6):
+            prev_expiry = None
+
     return live_expiry, prev_expiry, dirty_cnt
 
 
 def save_daily_surface_snapshot(sym: str, trading_day: str, payload: dict):
     path = os.path.join(SNAPSHOT_DIR, f"{sym}_{trading_day}.json")
-    tmp_path = path + ".tmp"
+    tmp_path = f"{path}.{os.getpid()}.{threading.get_ident()}.tmp"
+    # 收盘归档一旦写入，不再被当日后续盘中快照覆盖，保证隐波分位样本干净
+    kind = archive_kind()
+    if kind != "eod" and os.path.exists(path):
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                if json.load(f).get("kind") == "eod":
+                    return
+        except Exception:
+            pass
     try:
         slim = {
             "symbol": sym,
             "tradingDay": trading_day,
+            "kind": kind,
             "savedAt": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
             "riskFreeRate": payload.get("riskFreeRate", 0.018),
             "optionStyle": payload.get("optionStyle", "EUROPEAN"),
@@ -1134,35 +1205,70 @@ def get_iv_surface(
 
     meta = resolve_symbol_meta(sym)
     cur_td, prev_td, prev_cal_gap = get_trading_day_pair()
-    sina_ex, contract_pairs = discover_sina_contracts(sym, meta)
-    yymms = [p[3] for p in contract_pairs]
 
-    # 并发拉取期货映射与日 K 历史波动率
+    # 合约发现与日 K 历史波动率并行，期货映射紧随发现结果发起
     with ThreadPoolExecutor(max_workers=2) as pre_pool:
-        fut_future = pre_pool.submit(fetch_futures_maps_sina, sym, yymms)
         hv_future = pre_pool.submit(fetch_historical_vol, sym)
+        sina_ex, contract_pairs = discover_sina_contracts(sym, meta)
+        yymms = [p[3] for p in contract_pairs]
+        fut_future = pre_pool.submit(fetch_futures_maps_sina, sym, yymms)
         fut_map, prev_fut_map = fut_future.result()
         hv_info = hv_future.result()
 
     expiries_out = []
     prev_expiries_out = []
     total_dirty = 0
-    with ThreadPoolExecutor(max_workers=8) as pool:
-        futs = [
-            pool.submit(
-                fetch_one_tquote_sina,
-                sym, meta, sina_ex, exp_date, cal_dte, trd_dte, yymm, code,
-                fut_map, prev_fut_map, t_mode, prev_cal_gap
-            )
-            for (exp_date, cal_dte, trd_dte, yymm, code) in contract_pairs
-        ]
-        for f in as_completed(futs):
+    cached_baseline = load_archived_prev_close(sym, prev_td)
+    need_prev = (cached_baseline is None) and ALLOW_PREV_BACKFILL
+
+    def _collect(futures):
+        live_out, prev_out, dirty_out = [], [], 0
+        for f in as_completed(futures):
             live_res, prev_res, dirty_c = f.result()
-            total_dirty += dirty_c
+            dirty_out += dirty_c
             if live_res:
-                expiries_out.append(live_res)
+                live_out.append(live_res)
             if prev_res:
-                prev_expiries_out.append(prev_res)
+                prev_out.append(prev_res)
+        return live_out, prev_out, dirty_out
+
+    def _fetch_expiries(batch_pairs):
+        """并发抓取一批到期月，保持与原全量抓取完全一致的解析口径"""
+        global _PROC_POOL
+        if not batch_pairs:
+            return [], [], 0
+        task_args = [
+            (
+                sym, meta, sina_ex, exp_date, cal_dte, trd_dte, yymm, code,
+                fut_map, prev_fut_map, t_mode, prev_cal_gap, need_prev,
+            )
+            for (exp_date, cal_dte, trd_dte, yymm, code) in batch_pairs
+        ]
+        # 定价为 CPU 密集型，优先用常驻进程池并行；失败则回退线程池保证可用性
+        try:
+            pool = get_proc_pool()
+            futures = [pool.submit(fetch_one_tquote_sina, *args) for args in task_args]
+            return _collect(futures)
+        except Exception as e:
+            print(f"[并行降级] 进程池异常，回退线程池: {e}")
+            with _PROC_POOL_LOCK:
+                try:
+                    if _PROC_POOL is not None:
+                        _PROC_POOL.shutdown(wait=False)
+                except Exception:
+                    pass
+                _PROC_POOL = None
+        with ThreadPoolExecutor(max_workers=min(6, len(task_args))) as pool:
+            futures = [pool.submit(fetch_one_tquote_sina, *args) for args in task_args]
+            return _collect(futures)
+
+    # 只抓最终会展示的前 6 个到期月；不足 6 个时再补抓后续到期月，结果与全量抓取一致
+    expiries_out, prev_expiries_out, total_dirty = _fetch_expiries(contract_pairs[:6])
+    if len(expiries_out) < 6 and len(contract_pairs) > 6:
+        live_extra, prev_extra, dirty_extra = _fetch_expiries(contract_pairs[6:])
+        expiries_out += live_extra
+        prev_expiries_out += prev_extra
+        total_dirty += dirty_extra
 
     expiries_out.sort(key=lambda x: x["dte"])
     expiries_out = expiries_out[:6]
@@ -1173,7 +1279,7 @@ def get_iv_surface(
             detail=f"新浪直连未获取到 {sym} 有效期权曲面（交易所={sina_ex}，已探测 {[p[4] for p in contract_pairs[:5]]}）"
         )
 
-    open_baseline = load_archived_prev_close(sym, prev_td)
+    open_baseline = cached_baseline
     if not open_baseline and prev_expiries_out:
         prev_expiries_out.sort(key=lambda x: x["dte"])
         sliced = prev_expiries_out[:6]
@@ -1257,7 +1363,123 @@ def startup_selftest():
     print("[目录] 全市场品种接口: http://127.0.0.1:8765/api/symbols\n")
 
 
+# ==================== 8. 收盘后全品种快照批量归档 ====================
+# 说明：盘中仍保持「点开哪个品种就实时拉哪个」，此处只在收盘后补一次全品种归档，
+# 用于次日「开盘基准(归档收盘)」与本地 IV 历史分位，不改变任何定价口径。
+SNAPSHOT_BATCH_STATE = {
+    "running": False,
+    "lastRun": "",
+    "day": "",
+    "ok": 0,
+    "fail": 0,
+    "elapsedMs": 0,
+}
+_snapshot_batch_lock = threading.Lock()
+
+
+def _eod_marker_path(day: str) -> str:
+    return os.path.join(SNAPSHOT_DIR, f".eod_{day}.done")
+
+
+def run_snapshot_batch(force: bool = False) -> dict:
+    """批量归档全品种日终曲面快照，完全复用实时计算路径"""
+    with _snapshot_batch_lock:
+        if SNAPSHOT_BATCH_STATE["running"]:
+            return {"started": False, "reason": "already_running"}
+        day = date.today().strftime("%Y%m%d")
+        if not force and os.path.exists(_eod_marker_path(day)):
+            return {"started": False, "reason": "already_done"}
+        SNAPSHOT_BATCH_STATE.update({
+            "running": True,
+            "lastRun": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+            "day": day,
+            "ok": 0,
+            "fail": 0,
+            "elapsedMs": 0,
+        })
+
+    t0 = time.time()
+    ok, fail = 0, 0
+
+    def _archive_one(sym: str) -> bool:
+        # 仅标记本线程为收盘归档，避免影响同时进行的用户请求
+        _archive_local.kind = "eod"
+        try:
+            get_iv_surface(sym, nocache=True, timeMode="trading")
+            return True
+        except Exception as e:
+            print(f"[归档失败] {sym}: {e}")
+            return False
+        finally:
+            _archive_local.kind = "intraday"
+
+    try:
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            futs = [pool.submit(_archive_one, s) for s in SYMBOL_META]
+            for f in as_completed(futs):
+                if f.result():
+                    ok += 1
+                else:
+                    fail += 1
+        try:
+            with open(_eod_marker_path(day), "w", encoding="utf-8") as f:
+                f.write(datetime.now().strftime("%Y-%m-%d %H:%M:%S"))
+        except Exception:
+            pass
+    finally:
+        SNAPSHOT_BATCH_STATE.update({
+            "running": False,
+            "ok": ok,
+            "fail": fail,
+            "elapsedMs": int((time.time() - t0) * 1000),
+        })
+
+    return {"started": True, **SNAPSHOT_BATCH_STATE}
+
+
+@app.get("/api/snapshot/batch")
+def trigger_snapshot_batch(force: bool = Query(True, description="是否忽略今日已完成标记强制重跑")):
+    """手动触发全品种快照归档（后台执行，立即返回）"""
+    if SNAPSHOT_BATCH_STATE["running"]:
+        return {"started": False, "reason": "already_running"}
+
+    def _run():
+        res = run_snapshot_batch(force=force)
+        print(f"[归档] 手动触发结果: {res}")
+
+    threading.Thread(target=_run, daemon=True, name="manual-snapshot-batch").start()
+    return {"started": True, "tip": "批量归档已在后台启动，可查询 /api/snapshot/batch/status"}
+
+
+@app.get("/api/snapshot/batch/status")
+def snapshot_batch_status():
+    return SNAPSHOT_BATCH_STATE
+
+
+def _eod_scheduler_loop():
+    while True:
+        try:
+            now = datetime.now()
+            # 收盘后至夜盘开盘前均可补档：该时段日盘收盘价有效，不会取到夜盘数据
+            if is_trading_day(now.date()) and (15, 5) <= (now.hour, now.minute) < (20, 50):
+                day = now.date().strftime("%Y%m%d")
+                if not os.path.exists(_eod_marker_path(day)):
+                    print("[归档] 今日尚未归档，开始补档...")
+                    res = run_snapshot_batch()
+                    print(f"[归档] 完成: 成功={res.get('ok')} 失败={res.get('fail')} 耗时={res.get('elapsedMs')}ms")
+        except Exception as e:
+            print(f"[归档] 调度异常: {e}")
+        time.sleep(60)
+
+
+def start_eod_scheduler():
+    threading.Thread(target=_eod_scheduler_loop, daemon=True, name="eod-snapshot-scheduler").start()
+    print("[归档] 已启用：交易日 15:05-20:49 自动归档全部品种（当天已完成则跳过，晚间启动也会自动补）")
+
+
 if __name__ == "__main__":
     import uvicorn
     startup_selftest()
-    uvicorn.run(app, host=os.environ.get("HOST", "127.0.0.1"), port=int(os.environ.get("PORT", "8765")))
+    threading.Thread(target=prewarm_proc_pool, daemon=True).start()
+    start_eod_scheduler()
+    uvicorn.run(app, host="127.0.0.1", port=8765)
