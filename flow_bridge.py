@@ -20,6 +20,7 @@ if os.environ.get("KEEP_PROXY") != "1":
 
 import re
 import copy
+import hashlib
 import glob
 import json
 import math
@@ -35,10 +36,28 @@ from fastapi import FastAPI, Query
 from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 
+from sentiment_engine import MarketSentimentEngine
+from core_common import trading_calendar as _tc
+from maintenance import safe_io
+
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 MARGIN_OVERRIDE_PATH = os.path.join(BASE_DIR, "margin_overrides.json")
+# 交易所合约细则最低保证金率（兜底值，由 margin_rates.json 提供）
+MARGIN_RATES_PATH = os.path.join(BASE_DIR, "margin_rates.json")
+# 逐合约当前交易所一般持仓保证金率（权威口径，由 contract_margin_rates.json 提供）
+CONTRACT_MARGIN_PATH = os.path.join(BASE_DIR, "contract_margin_rates.json")
+MARGIN_BASIS = "exchange_contract_current"
+MARGIN_SCHEMA_VERSION = 2
+MARGIN_RATES_SIGNATURE = ""
+CONTRACT_MARGIN_RATES: Dict[str, float] = {}
+PRODUCT_CURRENT_RATES: Dict[str, dict] = {}
+MARGIN_OVERRIDES: Dict[str, float] = {}
+CONTRACT_MARGIN_AS_OF = ""
 
 app = FastAPI(title="Commodity Futures Intraday Fund Flow Bridge v3.0 (Pure Signal Edition)")
+
+# 全市场情绪指数引擎（复用 /api/flow 的品种快照）
+sentiment_engine = MarketSentimentEngine()
 
 app.add_middleware(
     CORSMiddleware,
@@ -129,7 +148,7 @@ SECTORS_ORDER = [
 ]
 
 # 全市场 63 个主力商品期货合约元数据:
-# (代码, 名称, 交易所, 板块, 合约乘数, 默认参考保证金率)
+# (代码, 名称, 交易所, 板块, 合约乘数, 兜底保证金率；运行时由 margin_rates.json 覆盖为交易所合约最低标准)
 RAW_FUTURES = [
     # 贵金属 (2)
     ("AU", "沪金",       "SHFE", "贵金属",      1000, 0.10),
@@ -215,9 +234,143 @@ SYMBOL_INFO: Dict[str, dict] = {
     for sym, name, ex, sec, mult, margin in RAW_FUTURES
 }
 
+# 内置兜底保证金率：仅在 margin_rates.json 缺失或旧缓存迁移时用于推算历史口径
+DEFAULT_MARGINS: Dict[str, float] = {row[0]: row[5] for row in RAW_FUTURES}
+
+
+def load_margin_rates() -> int:
+    """加载交易所合约细则最低保证金率，作为沉淀资金计算的权威口径。
+
+    文件缺失或条目异常时保留 RAW_FUTURES 兜底值，避免服务不可用。
+    """
+    if not os.path.exists(MARGIN_RATES_PATH):
+        print(f"[保证金基准] 未找到 {os.path.basename(MARGIN_RATES_PATH)}，沿用内置兜底值")
+        return 0
+    applied = 0
+    try:
+        with open(MARGIN_RATES_PATH, "r", encoding="utf-8") as f:
+            payload = json.load(f)
+        rates = payload.get("rates") if isinstance(payload, dict) else None
+        if not isinstance(rates, dict):
+            print("[保证金基准] margin_rates.json 缺少 rates 字段，沿用内置兜底值")
+            return 0
+        for key, value in rates.items():
+            sym = str(key).strip().upper()
+            try:
+                rate = float(value)
+            except Exception:
+                continue
+            if sym in SYMBOL_INFO and 0.01 <= rate <= 0.50:
+                SYMBOL_INFO[sym]["margin"] = rate
+                applied += 1
+        print(
+            f"[保证金基准] 已加载合约细则兜底保证金率 {applied}/{len(SYMBOL_INFO)} 项"
+            f"（基准日 {payload.get('asOf', '未标注')}）"
+        )
+    except Exception as e:
+        print(f"[保证金基准加载失败] {e}")
+    return applied
+
+
+def load_contract_margins() -> int:
+    """加载逐合约当前交易所一般持仓保证金率。
+
+    该文件是沉淀资金与资金流的权威口径；缺失时回退到 margin_rates.json
+    的品种级兜底费率，保证服务仍可运行。
+    """
+    global CONTRACT_MARGIN_RATES, PRODUCT_CURRENT_RATES, CONTRACT_MARGIN_AS_OF
+    CONTRACT_MARGIN_RATES = {}
+    PRODUCT_CURRENT_RATES = {}
+    CONTRACT_MARGIN_AS_OF = ""
+    if not os.path.exists(CONTRACT_MARGIN_PATH):
+        print(f"[保证金基准] 未找到 {os.path.basename(CONTRACT_MARGIN_PATH)}，回退品种级兜底费率")
+        return 0
+    try:
+        with open(CONTRACT_MARGIN_PATH, "r", encoding="utf-8") as f:
+            payload = json.load(f)
+        rates = payload.get("rates") if isinstance(payload, dict) else None
+        product_rates = payload.get("productRates") if isinstance(payload, dict) else None
+        if isinstance(rates, dict):
+            for key, value in rates.items():
+                try:
+                    rate = float(value)
+                except Exception:
+                    continue
+                if 0.01 <= rate <= 0.50:
+                    CONTRACT_MARGIN_RATES[str(key).strip().upper()] = rate
+        if isinstance(product_rates, dict):
+            for key, value in product_rates.items():
+                if isinstance(value, dict):
+                    PRODUCT_CURRENT_RATES[str(key).strip().upper()] = value
+        CONTRACT_MARGIN_AS_OF = str(payload.get("asOf", "") or "")
+        print(
+            f"[保证金基准] 已加载逐合约当前保证金率 {len(CONTRACT_MARGIN_RATES)} 个合约"
+            f" / {len(PRODUCT_CURRENT_RATES)} 品种（数据时间 {CONTRACT_MARGIN_AS_OF or '未标注'}）"
+        )
+        return len(CONTRACT_MARGIN_RATES)
+    except Exception as e:
+        print(f"[保证金基准加载失败] {e}")
+        return 0
+
+
+def get_contract_margin(sym: str, code: str) -> float:
+    """获取单合约当前保证金率；优先逐合约，其次产品加权/主力，最后合约细则兜底。"""
+    override = MARGIN_OVERRIDES.get(sym)
+    if override is not None:
+        return override
+    rate = CONTRACT_MARGIN_RATES.get(str(code).strip().upper())
+    if rate is not None:
+        return rate
+    info = PRODUCT_CURRENT_RATES.get(sym) or {}
+    # 缺失合约（通常是临近交割或新挂牌）取品种当前最高档，避免低估保证金
+    for key in ("max", "main", "weighted", "min"):
+        try:
+            rate = float(info.get(key))
+            if 0.01 <= rate <= 0.50:
+                return rate
+        except Exception:
+            continue
+    return float(SYMBOL_INFO.get(sym, {}).get("margin", 0.05))
+
+
+def get_product_current_rate(sym: str) -> float:
+    """产品级当前保证金率（用于旧缓存换算与兜底），优先持仓加权。"""
+    override = MARGIN_OVERRIDES.get(sym)
+    if override is not None:
+        return override
+    info = PRODUCT_CURRENT_RATES.get(sym) or {}
+    for key in ("weighted", "main", "max", "min"):
+        try:
+            rate = float(info.get(key))
+            if 0.01 <= rate <= 0.50:
+                return rate
+        except Exception:
+            continue
+    return float(SYMBOL_INFO.get(sym, {}).get("margin", 0.05))
+
+
+def compute_margin_signature() -> str:
+    """当前生效保证金率集合的短签名，用于识别费率变更并触发缓存换算。"""
+    payload = {
+        "contracts": {k: round(float(v), 6) for k, v in CONTRACT_MARGIN_RATES.items()},
+        "products": {
+            sym: {
+                k: round(float(info.get(k)), 6)
+                for k in ("min", "max", "main", "weighted")
+                if isinstance(info, dict) and info.get(k) is not None
+            }
+            for sym, info in PRODUCT_CURRENT_RATES.items()
+        },
+        "overrides": {k: round(float(v), 6) for k, v in MARGIN_OVERRIDES.items()},
+        "fallback": {sym: round(float(meta["margin"]), 6) for sym, meta in SYMBOL_INFO.items()},
+    }
+    return hashlib.md5(json.dumps(payload, sort_keys=True).encode("utf-8")).hexdigest()[:12]
+
 
 def load_margin_overrides() -> int:
     """支持本地 margin_overrides.json 按需覆盖节前/异动提保品种保证金率"""
+    global MARGIN_OVERRIDES
+    MARGIN_OVERRIDES = {}
     if not os.path.exists(MARGIN_OVERRIDE_PATH):
         return 0
     applied = 0
@@ -231,6 +384,7 @@ def load_margin_overrides() -> int:
                     rate = float(v)
                     if sym in SYMBOL_INFO and 0.03 <= rate <= 0.50:
                         SYMBOL_INFO[sym]["margin"] = rate
+                        MARGIN_OVERRIDES[sym] = rate
                         applied += 1
                 except Exception:
                     continue
@@ -253,6 +407,7 @@ flow_state = {
     "backfilledCount": 0,
     "rolloverFilteredCount": 0,
     "marginOverridesCount": 0,
+    "marginRatesCount": 0,
     "timestamps": [],
     "symbols": {},
 }
@@ -310,9 +465,14 @@ def get_trading_day_info(now: Optional[datetime] = None) -> dict:
     today_is_td = is_trading_day(d)
     prev_day_is_td = is_trading_day(d - timedelta(days=1))
 
-    is_night_pre = today_is_td and (20 * 60 + 50 <= hm < 21 * 60)
-    is_night_late = today_is_td and (hm >= 21 * 60)
-    is_night_early = prev_day_is_td and (hm <= 2 * 60 + 30)
+    # 节前夜盘关闭：节假日前一交易日当晚（20:50 起，含跨夜至次日 02:30）不开夜盘，
+    # 不应被判定为 TRADING_NIGHT，而应冻结在最近已收盘交易日。
+    night_eve = d if hm >= 20 * 60 + 50 else (d - timedelta(days=1))
+    night_closed = _tc.is_night_closed_eve(night_eve)
+
+    is_night_pre = (not night_closed) and today_is_td and (20 * 60 + 50 <= hm < 21 * 60)
+    is_night_late = (not night_closed) and today_is_td and (hm >= 21 * 60)
+    is_night_early = (not night_closed) and prev_day_is_td and (hm <= 2 * 60 + 30)
     is_day_am1 = today_is_td and (9 * 60 <= hm <= 10 * 60 + 15)
     is_day_am2 = today_is_td and (10 * 60 + 30 <= hm <= 11 * 60 + 30)
     is_day_pm = today_is_td and (13 * 60 + 30 <= hm <= 15 * 60)
@@ -412,6 +572,14 @@ def snapshot_for_disk() -> Tuple[str, dict]:
         "rolloverFilteredCount": flow_state["rolloverFilteredCount"],
         "schemaVersion": CACHE_SCHEMA_VERSION,
         "basis": CACHE_BASIS,
+        "marginSchemaVersion": MARGIN_SCHEMA_VERSION,
+        "marginBasis": MARGIN_BASIS,
+        "marginRatesSignature": MARGIN_RATES_SIGNATURE,
+        "marginRates": {
+            sym: round(get_product_current_rate(sym), 6)
+            for sym in flow_state["symbols"]
+            if sym in SYMBOL_INFO
+        },
         "timestamps": list(flow_state["timestamps"]),
         "symbols": copy.deepcopy(flow_state["symbols"]),
     }
@@ -419,16 +587,16 @@ def snapshot_for_disk() -> Tuple[str, dict]:
 
 
 def write_snapshot_to_disk(trading_day: str, payload: dict):
-    """在 state_lock 外部执行原子磁盘写入，彻底避免阻塞前端轮询"""
+    """在 state_lock 外部执行原子磁盘写入，彻底避免阻塞前端轮询。
+
+    走 safe_io：写同目录临时文件 -> fsync -> os.replace；失败时保留旧文件并记
+    logs/data_error.log，不再静默 except: pass。"""
     path = get_cache_path(trading_day)
-    tmp_path = path + ".tmp"
     with io_lock:
-        try:
-            with open(tmp_path, "w", encoding="utf-8") as f:
-                json.dump(payload, f, ensure_ascii=False)
-            os.replace(tmp_path, path)
-        except Exception:
-            pass
+        text = json.dumps(payload, ensure_ascii=False)
+        ok = safe_io.atomic_save_text(path, text)
+        if not ok:
+            print(f"[资金流] 缓存落盘失败（已记 logs/data_error.log，旧文件保留）: {path}")
 
 
 def save_cache_if_needed(force: bool = False):
@@ -467,6 +635,49 @@ def flush_on_exit(*_args):
 atexit.register(flush_on_exit)
 
 
+def apply_margin_basis_to_saved(saved: dict) -> bool:
+    """把旧保证金口径缓存中的资金流桶按新旧保证金率比例换算。
+
+    只调整与保证金率线性相关的 depFlow；名义流 nomFlow 不含保证金率，保持不变。
+    旧费率优先取缓存内记录，缺失时回退到 RAW_FUTURES 内置参考值。
+    """
+    old_rates = saved.get("marginRates") if isinstance(saved.get("marginRates"), dict) else {}
+    migrated = False
+    for sym, sdata in (saved.get("symbols") or {}).items():
+        meta = SYMBOL_INFO.get(sym)
+        if not meta or not isinstance(sdata, dict):
+            continue
+        new_rate = get_product_current_rate(sym)
+        old_rate = to_float(old_rates.get(sym))
+        if old_rate <= 0:
+            old_rate = to_float(sdata.get("margin")) or DEFAULT_MARGINS.get(sym, 0.0)
+        if old_rate > 0 and abs(new_rate - old_rate) > 1e-12:
+            ratio = new_rate / old_rate
+            for b in (sdata.get("buckets") or {}).values():
+                b["depFlow"] = to_float(b.get("depFlow")) * ratio
+            migrated = True
+        sdata["margin"] = new_rate
+        sdata["avgMargin"] = new_rate
+        # 首轮逐合约采集前，先用产品加权费率给出当前保证金存量估计
+        try:
+            last_oi = float(sdata.get("lastOi") or 0)
+            last_px = float(sdata.get("price") or 0)
+            mult = float(SYMBOL_INFO[sym]["mult"])
+            sdata["nomCap"] = (last_oi * last_px * mult) / 1e8
+            sdata["depCap1x"] = sdata["nomCap"] * new_rate
+        except Exception:
+            pass
+    saved["marginSchemaVersion"] = MARGIN_SCHEMA_VERSION
+    saved["marginBasis"] = MARGIN_BASIS
+    saved["marginRatesSignature"] = MARGIN_RATES_SIGNATURE
+    saved["marginRates"] = {
+        sym: round(get_product_current_rate(sym), 6)
+        for sym in (saved.get("symbols") or {})
+        if sym in SYMBOL_INFO
+    }
+    return migrated
+
+
 def load_today_cache(info: dict) -> bool:
     target_day = info["tradingDay"]
     path = get_cache_path(target_day)
@@ -487,6 +698,15 @@ def load_today_cache(info: dict) -> bool:
             print(f"[缓存跳过] {os.path.basename(path)} 为旧口径缓存（非全合约加权），已忽略")
             reset_for_new_trading_day(target_day, info["status"])
             return False
+        if (
+            int(saved.get("marginSchemaVersion", 0)) != MARGIN_SCHEMA_VERSION
+            or saved.get("marginRatesSignature") != MARGIN_RATES_SIGNATURE
+        ):
+            changed = apply_margin_basis_to_saved(saved)
+            print(
+                f"[缓存迁移] {os.path.basename(path)} 保证金口径 -> 交易所合约最低"
+                f"（{'已按比例换算历史资金流' if changed else '费率无变化'}）"
+            )
         if not saved.get("symbols") or not any(
             (sd or {}).get("buckets") for sd in (saved.get("symbols") or {}).values()
         ):
@@ -550,18 +770,18 @@ def write_daily_summary(trading_day: str, summary: dict):
         "savedAt": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
         "schemaVersion": CACHE_SCHEMA_VERSION,
         "basis": CACHE_BASIS,
+        "marginSchemaVersion": MARGIN_SCHEMA_VERSION,
+        "marginBasis": MARGIN_BASIS,
+        "marginRatesSignature": MARGIN_RATES_SIGNATURE,
         "market": summary.get("market", {}),
         "sectors": summary.get("sectors", {}),
     }
     path = get_daily_summary_path(trading_day)
-    tmp_path = path + ".tmp"
     with daily_io_lock:
-        try:
-            with open(tmp_path, "w", encoding="utf-8") as f:
-                json.dump(payload, f, ensure_ascii=False)
-            os.replace(tmp_path, path)
-        except Exception:
-            pass
+        text = json.dumps(payload, ensure_ascii=False)
+        ok = safe_io.atomic_save_text(path, text)
+        if not ok:
+            print(f"[资金流] 日度汇总落盘失败（已记 logs/data_error.log，旧文件保留）: {path}")
 
 
 def refresh_today_daily_summary():
@@ -577,14 +797,22 @@ def refresh_today_daily_summary():
 
 
 def bootstrap_daily_summaries():
-    """启动时把缺少日度汇总的历史分时缓存补齐，只生成缺失的日期"""
+    """启动时补齐日度汇总；保证金口径升级后从历史分时缓存重算旧日汇总。"""
     for fp in sorted(glob.glob(os.path.join(BASE_DIR, "flow_cache_*.json"))):
         m = re.search(r"flow_cache_(\d{8})\.json$", fp)
         if not m:
             continue
         day = m.group(1)
         if os.path.exists(get_daily_summary_path(day)):
-            continue
+            try:
+                with open(get_daily_summary_path(day), "r", encoding="utf-8") as f:
+                    existing = json.load(f)
+                if int(existing.get("marginSchemaVersion", 0)) == MARGIN_SCHEMA_VERSION and existing.get(
+                    "marginRatesSignature"
+                ) == MARGIN_RATES_SIGNATURE:
+                    continue
+            except Exception:
+                pass
         try:
             with open(fp, "r", encoding="utf-8") as f:
                 saved = json.load(f)
@@ -593,8 +821,9 @@ def bootstrap_daily_summaries():
                 continue
             symbols = saved.get("symbols") or {}
             if symbols:
+                apply_margin_basis_to_saved(saved)
                 write_daily_summary(day, summarize_flow_symbols(symbols))
-                print(f"[日度归档] 已从 {os.path.basename(fp)} 生成日度汇总")
+                print(f"[日度归档] 已按交易所合约最低保证金率重算 {day} 日度汇总")
         except Exception:
             continue
 
@@ -686,11 +915,11 @@ def load_contract_map() -> Dict[str, List[str]]:
 
 
 def fetch_all_futures_sina() -> Tuple[Dict[str, dict], int]:
-    """批量拉取全部月份合约，按持仓加权聚合出各品种的加权价格与全合约持仓合计"""
+    """批量拉取全部月份合约，按持仓加权聚合，并计算逐合约当前保证金沉淀。"""
     t0 = time.time()
     cmap = load_contract_map()
 
-    rows_by_sym: Dict[str, List[Tuple[float, float, float, float]]] = {}
+    rows_by_sym: Dict[str, List[Tuple[str, float, float, float, float]]] = {}
     all_codes = [c for codes in cmap.values() for c in codes]
     chunks = [all_codes[i:i + 60] for i in range(0, len(all_codes), 60)]
 
@@ -712,29 +941,48 @@ def fetch_all_futures_sina() -> Tuple[Dict[str, dict], int]:
             if px <= 0 or oi <= 0:
                 continue
             prev_s = _pick_field(parts, (10, 5, 8))
-            out.append((m.group(1).upper(), px, prev_s, oi, to_float(parts[14])))
+            out.append((m.group(1).upper(), code.upper(), px, prev_s, oi, to_float(parts[14])))
         return out, True
 
     all_ok = True
     with ThreadPoolExecutor(max_workers=6) as pool:
         for rows, ok in pool.map(_fetch, chunks):
             all_ok = all_ok and ok
-            for sym, px, prev_s, oi, vol in rows:
-                rows_by_sym.setdefault(sym, []).append((px, prev_s, oi, vol))
+            for sym, code, px, prev_s, oi, vol in rows:
+                rows_by_sym.setdefault(sym, []).append((code, px, prev_s, oi, vol))
 
     quotes: Dict[str, dict] = {}
     for sym, rows in rows_by_sym.items():
-        total_oi = sum(r[2] for r in rows)
+        total_oi = sum(r[3] for r in rows)
         if total_oi <= 0:
             continue
-        w_px = sum(r[0] * r[2] for r in rows) / total_oi
-        w_prev = sum((r[1] if r[1] > 0 else r[0]) * r[2] for r in rows) / total_oi
+        mult = SYMBOL_INFO[sym]["mult"]
+        w_px = sum(r[1] * r[3] for r in rows) / total_oi
+        w_prev = sum((r[2] if r[2] > 0 else r[1]) * r[3] for r in rows) / total_oi
+        contracts = {}
+        dep_cap_1x = 0.0
+        nom_cap = 0.0
+        for code, px, prev_s, oi, vol in rows:
+            margin = get_contract_margin(sym, code)
+            contracts[code] = {
+                "px": px,
+                "prevSettle": prev_s if prev_s > 0 else px,
+                "oi": oi,
+                "vol": vol,
+                "margin": margin,
+            }
+            dep_cap_1x += (oi * px * mult * margin) / 1e8
+            nom_cap += (oi * px * mult) / 1e8
         quotes[sym] = {
             "price": w_px,
             "prevSettle": w_prev if w_prev > 0 else w_px,
             "oi": total_oi,
-            "vol": sum(r[3] for r in rows),
+            "vol": sum(r[4] for r in rows),
             "contractCount": len(rows),
+            "depCap1x": dep_cap_1x,
+            "nomCap": nom_cap,
+            "avgMargin": (dep_cap_1x / nom_cap) if nom_cap > 0 else SYMBOL_INFO[sym]["margin"],
+            "contracts": contracts,
         }
 
     # 兜底：仅当合约发现完整、且本轮回包完整时才用主力连续；否则宁可本轮跳过，
@@ -760,12 +1008,29 @@ def fetch_all_futures_sina() -> Tuple[Dict[str, dict], int]:
                 if px <= 0 or oi <= 0:
                     continue
                 prev_s = _pick_field(parts, (10, 5, 8))
+                code = f"{sym}0"
+                margin = get_contract_margin(sym, code)
+                mult = SYMBOL_INFO[sym]["mult"]
+                nom_cap = (oi * px * mult) / 1e8
+                dep_cap_1x = (oi * px * mult * margin) / 1e8
                 quotes[sym] = {
                     "price": px,
                     "prevSettle": prev_s if prev_s > 0 else px,
                     "oi": oi,
                     "vol": to_float(parts[14]),
                     "contractCount": 1,
+                    "depCap1x": dep_cap_1x,
+                    "nomCap": nom_cap,
+                    "avgMargin": margin,
+                    "contracts": {
+                        code: {
+                            "px": px,
+                            "prevSettle": prev_s if prev_s > 0 else px,
+                            "oi": oi,
+                            "vol": to_float(parts[14]),
+                            "margin": margin,
+                        }
+                    },
                 }
         except Exception:
             pass
@@ -821,11 +1086,11 @@ def poll_once(force_snapshot: bool = False) -> dict:
                 for sym, q in quotes.items():
                     meta = SYMBOL_INFO[sym]
                     mult = meta["mult"]
-                    margin = meta["margin"]
                     px = q["price"]
                     prev_s = q["prevSettle"]
                     oi = q["oi"]
                     vol = q["vol"]
+                    new_contracts = q.get("contracts") or {}
 
                     sdata = flow_state["symbols"].get(sym)
                     if not sdata:
@@ -837,29 +1102,54 @@ def poll_once(force_snapshot: bool = False) -> dict:
                             "lastPrice": px,
                             "lastVol": vol,
                             "contractCount": int(q.get("contractCount") or 0),
+                            "depCap1x": float(q.get("depCap1x") or 0.0),
+                            "nomCap": float(q.get("nomCap") or 0.0),
+                            "avgMargin": float(q.get("avgMargin") or meta["margin"]),
+                            "contractOi": {c: d["oi"] for c, d in new_contracts.items()},
                             "buckets": {},
                         }
                         flow_state["symbols"][sym] = sdata
 
                     prev_oi = sdata["lastOi"]
                     prev_px = sdata["lastPrice"]
-                    d_oi = oi - prev_oi
                     d_p = px - prev_px
+
+                    # 旧缓存迁移后首轮没有逐合约持仓基准：仅重建基准，不把基准差记成资金流
+                    baseline_missing = "contractOi" not in sdata
+                    prev_contracts = sdata.get("contractOi") or {}
 
                     # 挂牌合约数变化（新合约上市/旧合约摘牌）同样会让总持仓跳变，需重置基准而不是记成资金流
                     prev_cc = int(sdata.get("contractCount") or 0)
                     cur_cc = int(q.get("contractCount") or 0)
                     contract_changed = bool(prev_cc and cur_cc and prev_cc != cur_cc)
 
+                    # 逐合约 ΔOI 汇总，并按各合约自身当前保证金率计算资金流
+                    d_oi = 0.0
+                    dep_flow_1x = 0.0
+                    nom_flow = 0.0
+                    if not baseline_missing:
+                        for code, c in new_contracts.items():
+                            prev_c_oi = prev_contracts.get(code)
+                            if prev_c_oi is None:
+                                continue  # 新挂牌合约从下一轮开始计流
+                            delta = float(c["oi"]) - float(prev_c_oi)
+                            d_oi += delta
+                            dep_flow_1x += (delta * float(c["px"]) * mult * float(c["margin"])) / 1e8
+                            nom_flow += (delta * float(c["px"]) * mult) / 1e8
+
                     # 主力连续合约换月 / 脏帧突变守卫
-                    is_rollover_or_dirty = contract_changed
+                    is_rollover_or_dirty = contract_changed or baseline_missing
                     if prev_oi > 100 and abs(d_oi) / prev_oi > 0.25:
                         is_rollover_or_dirty = True
                     elif prev_px > 0 and abs(d_p) / prev_px > 0.12:
                         is_rollover_or_dirty = True
 
-                    if is_rollover_or_dirty:
-                        flow_state["rolloverFilteredCount"] += 1
+                    if baseline_missing or is_rollover_or_dirty:
+                        flow_state["rolloverFilteredCount"] += 1 if is_rollover_or_dirty else 0
+                        sdata["contractOi"] = {c: d["oi"] for c, d in new_contracts.items()}
+                        sdata["depCap1x"] = float(q.get("depCap1x") or 0.0)
+                        sdata["nomCap"] = float(q.get("nomCap") or 0.0)
+                        sdata["avgMargin"] = float(q.get("avgMargin") or meta["margin"])
                         sdata["price"] = px
                         sdata["prevSettle"] = prev_s
                         sdata["lastOi"] = oi
@@ -867,10 +1157,6 @@ def poll_once(force_snapshot: bool = False) -> dict:
                         sdata["lastVol"] = vol
                         sdata["contractCount"] = cur_cc or prev_cc
                         continue
-
-                    # 基准存单边 1x 沉淀资金(亿元)与名义资金(亿元)，响应时按 deposit2x/deposit1x/nominal 动态输出
-                    dep_flow_1x = (d_oi * px * mult * margin) / 1e8
-                    nom_flow = (d_oi * px * mult) / 1e8
 
                     if should_record_bucket:
                         b = sdata["buckets"].get(bucket_ts)
@@ -897,11 +1183,16 @@ def poll_once(force_snapshot: bool = False) -> dict:
                             b["nature"] = classify_nature(b["dOi"], b["dp"])
                             b["approx"] = False
 
+                    sdata["contractOi"] = {c: d["oi"] for c, d in new_contracts.items()}
+                    sdata["depCap1x"] = float(q.get("depCap1x") or 0.0)
+                    sdata["nomCap"] = float(q.get("nomCap") or 0.0)
+                    sdata["avgMargin"] = float(q.get("avgMargin") or meta["margin"])
                     sdata["price"] = px
                     sdata["prevSettle"] = prev_s
                     sdata["lastOi"] = oi
                     sdata["lastPrice"] = px
                     sdata["lastVol"] = vol
+                    sdata["contractCount"] = cur_cc or prev_cc
 
             flow_state["pollCount"] += 1
             flow_state["lastPollTime"] = now.strftime("%H:%M:%S")
@@ -1000,7 +1291,10 @@ def backfill_from_sina_5m():
                 if not sdata:
                     continue
                 mult = meta["mult"]
-                margin = meta["margin"]
+                margin = to_float(sdata.get("avgMargin"))
+                if margin <= 0:
+                    info = PRODUCT_CURRENT_RATES.get(sym) or {}
+                    margin = to_float(info.get("weighted")) or float(meta["margin"])
                 prev_c = None
                 for row in rows:
                     hhmm = belongs_to_current_trading_day(str(row.get("d", "")))
@@ -1078,6 +1372,11 @@ def health():
             "bucketCount": len(flow_state["timestamps"]),
             "backfilled": flow_state["backfilled"],
             "rolloverFilteredCount": flow_state["rolloverFilteredCount"],
+            "marginBasis": MARGIN_BASIS,
+            "marginSchemaVersion": MARGIN_SCHEMA_VERSION,
+            "marginRatesSignature": MARGIN_RATES_SIGNATURE,
+            "marginRatesCount": flow_state["marginRatesCount"],
+            "marginAsOf": CONTRACT_MARGIN_AS_OF,
             "marginOverridesCount": flow_state["marginOverridesCount"],
             "pollCount": flow_state["pollCount"],
             "lastPollTime": flow_state["lastPollTime"],
@@ -1147,14 +1446,20 @@ def get_flow_snapshot(
             if not sdata:
                 continue
             mult = meta["mult"]
-            margin = meta["margin"]
             px = sdata["price"]
             prev_s = sdata["prevSettle"] or px
             oi = sdata["lastOi"]
             chg_pct = ((px - prev_s) / prev_s * 100.0) if prev_s > 0 else 0.0
 
-            cap_factor = 1.0 if use_nominal else (margin * dep_scale)
-            total_cap_yi = (oi * px * mult * cap_factor) / 1e8
+            # 逐合约当前保证金沉淀：depCap1x 为单边 1x，nomCap 为名义市值
+            if use_nominal:
+                total_cap_yi = to_float(sdata.get("nomCap"))
+                if total_cap_yi <= 0:
+                    total_cap_yi = (oi * px * mult) / 1e8
+            else:
+                total_cap_yi = to_float(sdata.get("depCap1x")) * dep_scale
+                if total_cap_yi <= 0:
+                    total_cap_yi = (oi * px * mult * meta["margin"] * dep_scale) / 1e8
             total_market_deposit += total_cap_yi
 
             # 分别聚合真实桶与回补估算桶，严禁混算
@@ -1284,8 +1589,13 @@ def get_flow_snapshot(
         sectors_sorted = sorted(sectors_out, key=lambda x: x["netFlowYi"], reverse=True)
         top_sym = max(symbols_out, key=lambda x: abs(x["netFlowYi"]), default=None)
 
-        return {
+        payload = {
             "source": "sina_futures_flow_v3",
+            "marginBasis": MARGIN_BASIS,
+            "marginSchemaVersion": MARGIN_SCHEMA_VERSION,
+            "marginRatesSignature": MARGIN_RATES_SIGNATURE,
+            "marginRatesCount": flow_state["marginRatesCount"],
+            "marginAsOf": CONTRACT_MARGIN_AS_OF,
             "metric": m_key,
             "granularity": granularity,
             "session": session,
@@ -1316,6 +1626,379 @@ def get_flow_snapshot(
             "symbols": symbols_out,
         }
 
+        # 轻量情绪摘要：供顶部导航栏等场景秒级读取，同时驱动盘中情绪轨迹
+        senti = sentiment_engine.compute(payload)
+        payload["sentiment"] = {
+            "ready": senti.get("ready", False),
+            "score": senti.get("score"),
+            "regime": senti.get("regime"),
+        }
+        return payload
+
+
+# ==================== 情绪指数后台采样与持久化 ====================
+# 口径：仅在国内商品期货有效交易时段写入盘中采样点；非交易时段最多补 1 个收盘定格点。
+SENTIMENT_SNAPSHOT_DIR = os.path.join(BASE_DIR, "sentiment_snapshots")
+os.makedirs(SENTIMENT_SNAPSHOT_DIR, exist_ok=True)
+SENTIMENT_SCHEMA_VERSION = 1
+SENTIMENT_SAMPLE_INTERVAL_SEC = 120.0
+
+
+def classify_sentiment_session(hhmm: str) -> str:
+    """按 HH:MM 分类交易会话；非有效交易时段返回 off。
+
+    日盘：09:00-10:15 / 10:30-11:30 / 13:30-15:00
+    夜盘：21:00-次日 02:30（覆盖 23:00 / 01:00 / 02:30 各品种收盘）
+    """
+    try:
+        h = int(str(hhmm)[:2])
+        m = int(str(hhmm)[3:5])
+    except Exception:
+        return "off"
+    t = h * 60 + m
+    if t >= 21 * 60 or t <= 2 * 60 + 30:
+        return "night"
+    if 9 * 60 <= t <= 10 * 60 + 15:
+        return "am1"
+    if 10 * 60 + 30 <= t <= 11 * 60 + 30:
+        return "am2"
+    if 13 * 60 + 30 <= t <= 15 * 60:
+        return "pm"
+    return "off"
+
+
+def _series_item(row: dict) -> dict:
+    sub = row.get("subScores") or {}
+    return {
+        "ts": row.get("ts"),
+        "session": row.get("session") or classify_sentiment_session(str(row.get("ts") or "")),
+        "sentiment": row.get("score"),
+        "score": row.get("score"),
+        "weightedChgPct": row.get("weightedChgPct"),
+        "regime": row.get("regime"),
+        "kind": row.get("kind") or "sample",
+        "closeTag": row.get("closeTag"),
+        "subScores": {
+            "priceMomentum": sub.get("priceMomentum"),
+            "capitalBehavior": sub.get("capitalBehavior"),
+            "marketBreadth": sub.get("marketBreadth"),
+        },
+    }
+
+
+class SentimentSnapshotStore:
+    """按交易日归档情绪快照：序列用于绘图，最后一条完整快照用于盘后/断线回退。"""
+
+    def __init__(self, directory: str):
+        self.directory = directory
+        self._lock = threading.Lock()
+        self.series: List[dict] = []
+        self.latest: Optional[dict] = None
+        self.series_day = ""
+        self.latest_day = ""
+        self.source = "empty"
+        self.last_sample_ts = ""
+        self.close_done = set()
+
+    def _path(self, day: str) -> str:
+        return os.path.join(self.directory, f"sentiment_{day}.jsonl")
+
+    @staticmethod
+    def _valid_row(row: dict) -> bool:
+        sess = str(row.get("session") or "")
+        if sess in ("am1", "am2", "pm", "night", "close"):
+            return True
+        return classify_sentiment_session(str(row.get("ts") or "")) != "off"
+
+    @staticmethod
+    def _read_file(path: str) -> List[dict]:
+        rows: List[dict] = []
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                for line in f:
+                    line = line.strip()
+                    if not line:
+                        continue
+                    try:
+                        obj = json.loads(line)
+                    except Exception:
+                        continue
+                    if isinstance(obj, dict):
+                        rows.append(obj)
+        except Exception:
+            pass
+        return rows
+
+    def load(self, day: str) -> bool:
+        """优先加载当前交易日文件；无数据时回退到最近一个有效交易日归档。"""
+        rows: List[dict] = []
+        src_day = day
+        path = self._path(day)
+        if os.path.exists(path):
+            rows = self._read_file(path)
+        if not rows:
+            for fp in sorted(glob.glob(os.path.join(self.directory, "sentiment_*.jsonl")), reverse=True):
+                if os.path.basename(fp) == os.path.basename(path):
+                    continue
+                candidate = self._read_file(fp)
+                if candidate:
+                    rows = candidate
+                    m = re.search(r"sentiment_(\d{8})\.jsonl$", os.path.basename(fp))
+                    src_day = m.group(1) if m else ""
+                    break
+
+        clean = [r for r in rows if self._valid_row(r)]
+        clean.sort(key=lambda x: session_minute_offset(str(x.get("ts") or "00:00")))
+        dedup: Dict[str, dict] = {}
+        for r in clean:
+            ts = str(r.get("ts") or "")
+            if ts:
+                dedup[ts] = r
+        ordered = [dedup[k] for k in sorted(dedup.keys(), key=session_minute_offset)]
+        series = [_series_item(r) for r in ordered if isinstance(r.get("score"), (int, float))]
+        latest = dict(ordered[-1]) if ordered else None
+        if latest is not None:
+            latest.pop("intradaySeries", None)
+
+        with self._lock:
+            self.series = series
+            self.series_day = str((latest or {}).get("tradingDay") or src_day or "")
+            self.latest = latest
+            self.latest_day = self.series_day
+            self.last_sample_ts = series[-1]["ts"] if series else ""
+            self.source = "persisted" if series else "empty"
+        if series:
+            print(f"[情绪归档] 已加载 {self.series_day or src_day} 快照 {len(series)} 点"
+                  f"{'（最近有效交易日回退）' if src_day and src_day != day else ''}")
+        return bool(series)
+
+    def append(self, snapshot: dict) -> bool:
+        day = str(snapshot.get("tradingDay") or "")
+        ts = str(snapshot.get("ts") or "")
+        if not day or not ts:
+            return False
+        with self._lock:
+            if self.series_day == day and any(x.get("ts") == ts for x in self.series):
+                return False
+        row = dict(snapshot)
+        row.pop("intradaySeries", None)
+        row["schemaVersion"] = SENTIMENT_SCHEMA_VERSION
+        try:
+            with open(self._path(day), "a", encoding="utf-8") as f:
+                f.write(json.dumps(row, ensure_ascii=False) + "\n")
+        except Exception as e:
+            safe_io.log_data_error(self._path(day), f"sentiment append write failed: {e}", row)
+            return False
+        with self._lock:
+            if self.series_day != day:
+                self.series = []
+                self.series_day = day
+            self.series.append(_series_item(row))
+            self.series.sort(key=lambda x: session_minute_offset(str(x.get("ts") or "00:00")))
+            self.latest = row
+            self.latest_day = day
+            self.last_sample_ts = ts
+            self.source = "persisted"
+        return True
+
+    def has_close(self, day: str, tag: str) -> bool:
+        key = f"{day}:{tag}"
+        with self._lock:
+            if key in self.close_done:
+                return True
+            if self.series_day == day:
+                return any(
+                    r.get("kind") == "close" and (r.get("closeTag") or tag) == tag
+                    for r in self.series
+                )
+        return False
+
+    def mark_close(self, day: str, tag: str):
+        with self._lock:
+            self.close_done.add(f"{day}:{tag}")
+
+    def snapshot(self) -> dict:
+        with self._lock:
+            return {
+                "series": list(self.series),
+                "latest": dict(self.latest) if self.latest else None,
+                "seriesDay": self.series_day,
+                "latestDay": self.latest_day,
+                "source": self.source,
+                "lastSampleTs": self.last_sample_ts,
+            }
+
+
+sentiment_store = SentimentSnapshotStore(SENTIMENT_SNAPSHOT_DIR)
+
+
+def build_sentiment_snapshot(trading_day: str, session: str, kind: str) -> Optional[dict]:
+    """从当前资金流快照计算一份完整情绪快照（真实数据，不生成仿真值）。"""
+    flow_payload = get_flow_snapshot(granularity=5, metric="deposit2x", session="full", includeApprox=False)
+    senti = sentiment_engine.compute(flow_payload)
+    if not senti.get("ready"):
+        return None
+    clock = str(senti.get("timestamp") or flow_payload.get("lastPollTime") or datetime.now().strftime("%H:%M:%S"))
+    ts = clock[:5] if len(clock) >= 5 else datetime.now().strftime("%H:%M")
+    snap = dict(senti)
+    snap.pop("intradaySeries", None)
+    snap.update({
+        "tradingDay": trading_day,
+        "date": f"{trading_day[:4]}-{trading_day[4:6]}-{trading_day[6:]}",
+        "ts": ts,
+        "session": session,
+        "kind": kind,
+        "capturedAt": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+        "source": "flow_bridge_background",
+    })
+    return snap
+
+
+def sentiment_sampling_loop():
+    """后台情绪采样：交易时段每 2 分钟落盘一次；收盘后仅补 1 个定格点。"""
+    time.sleep(10.0)
+    last_attempt = 0.0
+    while True:
+        try:
+            info = get_trading_day_info()
+            day = info["tradingDay"]
+            with state_lock:
+                data_day = str(flow_state.get("tradingDay") or "") or day
+            now = datetime.now()
+            hhmm = now.strftime("%H:%M")
+            sess = classify_sentiment_session(hhmm) if info["isTrading"] else "off"
+
+            if info["isFrozen"]:
+                # 仅在实际收盘后的时间窗补 1 个定格点；节假日/周末冻结不生成任何新点
+                if hhmm <= "03:00":
+                    close_tag = "night"
+                elif "15:00" <= hhmm < "21:00":
+                    close_tag = "day"
+                else:
+                    close_tag = ""
+                # 若缓存数据属于更早交易日且已有更新的归档，禁止用旧数据覆盖新序列
+                store_state = sentiment_store.snapshot()
+                stale_old_day = bool(
+                    data_day and data_day != day
+                    and store_state.get("seriesDay")
+                    and store_state.get("seriesDay") != data_day
+                )
+                if close_tag and not stale_old_day and not sentiment_store.has_close(data_day, close_tag):
+                    snap = build_sentiment_snapshot(data_day, "close", "close")
+                    if snap:
+                        snap["closeTag"] = close_tag
+                        # 仅在落盘成功时标记 close_done，避免写失败后该定格点永远不再重试
+                        if sentiment_store.append(snap):
+                            sentiment_store.mark_close(data_day, close_tag)
+                        else:
+                            print(f"[情绪] 收盘定格点落盘失败（已记 logs/data_error.log）: {data_day} {close_tag}")
+                time.sleep(30.0)
+                continue
+
+            if sess != "off" and (time.time() - last_attempt) >= SENTIMENT_SAMPLE_INTERVAL_SEC:
+                snap = build_sentiment_snapshot(data_day, sess, "sample")
+                if snap:
+                    if not sentiment_store.append(snap):
+                        print(f"[情绪] 采样点落盘失败（已记 logs/data_error.log）: {data_day} {sess}")
+                last_attempt = time.time()
+            time.sleep(20.0)
+        except Exception:
+            time.sleep(20.0)
+
+
+def _sentiment_response(info: dict, store_state: dict, live: Optional[dict]) -> dict:
+    """组装情绪接口响应：完整快照 + 标准化双序列（ts/session/sentiment）。"""
+    day = info["tradingDay"]
+    latest = live if (live and live.get("ready")) else store_state.get("latest")
+    series = list(store_state.get("series") or [])
+    series_day = store_state.get("seriesDay") or ""
+    source = store_state.get("source") or "empty"
+
+    if not latest:
+        return {
+            "ready": False,
+            "timestamp": "--:--:--",
+            "score": None,
+            "regime": "无数据",
+            "intradaySeries": series,
+            "seriesDay": series_day,
+            "seriesDate": f"{series_day[:4]}-{series_day[4:6]}-{series_day[6:]}" if len(series_day) == 8 else "",
+            "snapshotDate": "",
+            "fallback": False,
+            "isTrading": info["isTrading"],
+            "isFrozen": info["isFrozen"],
+            "marketStatus": info["status"],
+            "sampleIntervalSec": int(SENTIMENT_SAMPLE_INTERVAL_SEC),
+            "source": "empty",
+        }
+
+    out = dict(latest)
+    out.pop("intradaySeries", None)
+    out["ready"] = True
+
+    # 盘中实时点 / 冷启动冻结快照：只并入返回序列，不直接落盘（落盘由后台采样器统一负责）
+    live_ok = bool(live and live.get("ready") and (info["isTrading"] or live.get("kind") == "close"))
+    if live_ok:
+        live_ts = str(live.get("ts") or "")
+        live_day = str(live.get("tradingDay") or day)
+        if live_ts:
+            if series_day != live_day:
+                series = []
+                series_day = live_day
+            if not any(x.get("ts") == live_ts for x in series):
+                series.append(_series_item(live))
+                series.sort(key=lambda x: session_minute_offset(str(x.get("ts") or "00:00")))
+            source = "live" if info["isTrading"] else str(live.get("source") or "frozen_cache")
+        out["ts"] = live.get("ts")
+        out["session"] = live.get("session")
+
+    snap_day = str(out.get("tradingDay") or "")
+    out["intradaySeries"] = series
+    out["seriesDay"] = series_day
+    out["seriesDate"] = f"{series_day[:4]}-{series_day[4:6]}-{series_day[6:]}" if len(series_day) == 8 else ""
+    out["snapshotDate"] = f"{snap_day[:4]}-{snap_day[4:6]}-{snap_day[6:]}" if len(snap_day) == 8 else (out.get("date") or "")
+    out["snapshotTradingDay"] = snap_day
+    out["fallback"] = bool(snap_day and snap_day != day) or bool(series_day and series_day != day)
+    out["isTrading"] = info["isTrading"]
+    out["isFrozen"] = info["isFrozen"]
+    out["marketStatus"] = info["status"]
+    out["sampleIntervalSec"] = int(SENTIMENT_SAMPLE_INTERVAL_SEC)
+    out["lastSampleTs"] = store_state.get("lastSampleTs") or (series[-1]["ts"] if series else "")
+    out["source"] = ("live" if info["isTrading"] else str((live or {}).get("source") or "frozen_cache")) if live_ok else source
+    return out
+
+
+@app.get("/api/sentiment")
+def get_market_sentiment(
+    includeApprox: bool = Query(False, description="是否将回补热度估算纳入情绪计算(默认仅真实 ΔOI)"),
+):
+    """全市场商品情绪指数：资金加权涨跌 40% + 四象限资金行为 35% + 市场广度 25%
+
+    盘中返回实时值并合并持久化序列；盘后/断线/刷新自动回退到最近一次有效交易时段完整快照。
+    """
+    info = get_trading_day_info()
+    day = info["tradingDay"]
+    store_state = sentiment_store.snapshot()
+    live = None
+    if info["isTrading"] or store_state.get("latest") is None:
+        flow_payload = get_flow_snapshot(granularity=5, metric="deposit2x", session="full", includeApprox=includeApprox)
+        senti = sentiment_engine.compute(flow_payload)
+        if senti.get("ready"):
+            live = dict(senti)
+            clock = str(live.get("timestamp") or flow_payload.get("lastPollTime") or "")
+            with state_lock:
+                data_day = str(flow_state.get("tradingDay") or "") or day
+            live.update({
+                "tradingDay": data_day,
+                "date": f"{data_day[:4]}-{data_day[4:6]}-{data_day[6:]}",
+                "ts": clock[:5] if len(clock) >= 5 else datetime.now().strftime("%H:%M"),
+                "session": classify_sentiment_session(clock[:5]) if info["isTrading"] else "close",
+                "kind": "live" if info["isTrading"] else "close",
+                "capturedAt": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+                "source": "flow_bridge_live" if info["isTrading"] else "frozen_cache",
+            })
+    return _sentiment_response(info, store_state, live)
+
 
 @app.get("/api/flow/daily")
 def get_flow_daily(
@@ -1345,8 +2028,12 @@ def get_flow_daily(
         try:
             with open(fp, "r", encoding="utf-8") as f:
                 data = json.load(f)
-            # 只纳入全合约加权口径（v2）的日度记录，旧口径历史不混入累计
+            # 只纳入全合约加权 + 同一保证金口径的日度记录，旧口径历史不混入累计
             if int(data.get("schemaVersion", 0)) != CACHE_SCHEMA_VERSION:
+                continue
+            if int(data.get("marginSchemaVersion", 0)) != MARGIN_SCHEMA_VERSION:
+                continue
+            if data.get("marginRatesSignature") != MARGIN_RATES_SIGNATURE:
                 continue
             records[m.group(1)] = data
         except Exception:
@@ -1356,6 +2043,9 @@ def get_flow_daily(
             "tradingDay": today_day,
             "schemaVersion": CACHE_SCHEMA_VERSION,
             "basis": CACHE_BASIS,
+            "marginSchemaVersion": MARGIN_SCHEMA_VERSION,
+            "marginBasis": MARGIN_BASIS,
+            "marginRatesSignature": MARGIN_RATES_SIGNATURE,
             **today_summary,
         }
 
@@ -1391,6 +2081,10 @@ def get_flow_daily(
         "source": "flow_daily_v2",
         "schemaVersion": CACHE_SCHEMA_VERSION,
         "basis": CACHE_BASIS,
+        "marginSchemaVersion": MARGIN_SCHEMA_VERSION,
+        "marginBasis": MARGIN_BASIS,
+        "marginRatesSignature": MARGIN_RATES_SIGNATURE,
+        "marginAsOf": CONTRACT_MARGIN_AS_OF,
         "metric": m_key,
         "includeApprox": includeApprox,
         "tradingDay": today_day,
@@ -1402,14 +2096,25 @@ def get_flow_daily(
 
 
 def startup_init():
+    global MARGIN_RATES_SIGNATURE
+    floor_cnt = load_margin_rates()
+    contract_cnt = load_contract_margins()
     ov_cnt = load_margin_overrides()
+    MARGIN_RATES_SIGNATURE = compute_margin_signature()
+    flow_state["marginRatesCount"] = contract_cnt
     flow_state["marginOverridesCount"] = ov_cnt
     info = get_trading_day_info()
     print(
         f"\n[启动] 全市场商品期货资金流向独立服务 v3.0 "
-        f"(端口 8766 | 交易日 {info['tradingDay']} | 状态 {info['status']} | 保证金覆盖={ov_cnt}项)"
+        f"(端口 8766 | 交易日 {info['tradingDay']} | 状态 {info['status']} | "
+        f"保证金基准=逐合约当前 {contract_cnt}个合约 | 品种兜底={floor_cnt}项 | 手工覆盖={ov_cnt}项)"
     )
     loaded = load_today_cache(info)
+    if loaded:
+        # 保证金口径迁移后立刻落盘，并同步刷新当日日度汇总
+        save_cache_if_needed(force=True)
+    # 恢复最近有效交易日的情绪快照与盘中序列（盘后/断线/刷新仍可完整展示）
+    sentiment_store.load(info["tradingDay"])
 
     if not loaded or not info["isFrozen"]:
         res = poll_once(force_snapshot=(not loaded))
@@ -1425,6 +2130,7 @@ def startup_init():
 
     threading.Thread(target=bootstrap_daily_summaries, daemon=True).start()
     threading.Thread(target=background_poller, daemon=True).start()
+    threading.Thread(target=sentiment_sampling_loop, daemon=True, name="SentimentSampler").start()
     print("[接口] 健康检查: http://127.0.0.1:8766/health")
     print("[接口] 资金热力: http://127.0.0.1:8766/api/flow?granularity=5&metric=deposit2x&session=full&includeApprox=false\n")
 

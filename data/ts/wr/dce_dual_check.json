@@ -1,0 +1,192 @@
+{
+  "generated_at": "2026-12-08 16:32:20",
+  "dce_trade_date": "20261208",
+  "summary": {
+    "checked": 15,
+    "ok": 15,
+    "q_mismatch": 0,
+    "errors": 0
+  },
+  "rows": [
+    {
+      "date": "2026-12-08",
+      "symbol": "A",
+      "cn": "豆一",
+      "official_q": 77883,
+      "official_ch": -527,
+      "em_q": 77883,
+      "em_ch": -527,
+      "q_equal": true,
+      "ch_equal": true,
+      "status": "ok"
+    },
+    {
+      "date": "2026-12-08",
+      "symbol": "M",
+      "cn": "豆粕",
+      "official_q": 44715,
+      "official_ch": 0,
+      "em_q": 44715,
+      "em_ch": 0,
+      "q_equal": true,
+      "ch_equal": true,
+      "status": "ok"
+    },
+    {
+      "date": "2026-12-08",
+      "symbol": "Y",
+      "cn": "豆油",
+      "official_q": 20010,
+      "official_ch": 50,
+      "em_q": 20010,
+      "em_ch": 50,
+      "q_equal": true,
+      "ch_equal": true,
+      "status": "ok"
+    },
+    {
+      "date": "2026-12-08",
+      "symbol": "C",
+      "cn": "玉米",
+      "official_q": 87129,
+      "official_ch": 0,
+      "em_q": 87129,
+      "em_ch": 0,
+      "q_equal": true,
+      "ch_equal": true,
+      "status": "ok"
+    },
+    {
+      "date": "2026-12-08",
+      "symbol": "LH",
+      "cn": "生猪",
+      "official_q": 225,
+      "official_ch": 0,
+      "em_q": 225,
+      "em_ch": 0,
+      "q_equal": true,
+      "ch_equal": true,
+      "status": "ok"
+    },
+    {
+      "date": "2026-12-08",
+      "symbol": "L",
+      "cn": "聚乙烯",
+      "official_q": 3892,
+      "official_ch": 552,
+      "em_q": 3892,
+      "em_ch": 552,
+      "q_equal": true,
+      "ch_equal": true,
+      "status": "ok"
+    },
+    {
+      "date": "2026-12-08",
+      "symbol": "V",
+      "cn": "PVC",
+      "official_q": 86185,
+      "official_ch": -2573,
+      "em_q": 86185,
+      "em_ch": -2573,
+      "q_equal": true,
+      "ch_equal": true,
+      "status": "ok"
+    },
+    {
+      "date": "2026-12-08",
+      "symbol": "PP",
+      "cn": "聚丙烯",
+      "official_q": 23616,
+      "official_ch": 230,
+      "em_q": 23616,
+      "em_ch": 230,
+      "q_equal": true,
+      "ch_equal": true,
+      "status": "ok"
+    },
+    {
+      "date": "2026-12-08",
+      "symbol": "EG",
+      "cn": "乙二醇",
+      "official_q": 3257,
+      "official_ch": 0,
+      "em_q": 3257,
+      "em_ch": 0,
+      "q_equal": true,
+      "ch_equal": true,
+      "status": "ok"
+    },
+    {
+      "date": "2026-12-08",
+      "symbol": "EB",
+      "cn": "苯乙烯",
+      "official_q": 200,
+      "official_ch": 0,
+      "em_q": 200,
+      "em_ch": 0,
+      "q_equal": true,
+      "ch_equal": true,
+      "status": "ok"
+    },
+    {
+      "date": "2026-12-08",
+      "symbol": "PG",
+      "cn": "液化石油气",
+      "official_q": 7444,
+      "official_ch": -448,
+      "em_q": 7444,
+      "em_ch": -448,
+      "q_equal": true,
+      "ch_equal": true,
+      "status": "ok"
+    },
+    {
+      "date": "2026-12-08",
+      "symbol": "RR",
+      "cn": "粳米",
+      "official_q": 12,
+      "official_ch": 0,
+      "em_q": 12,
+      "em_ch": 0,
+      "q_equal": true,
+      "ch_equal": true,
+      "status": "ok"
+    },
+    {
+      "date": "2026-12-08",
+      "symbol": "I",
+      "cn": "铁矿石",
+      "official_q": 5100,
+      "official_ch": 0,
+      "em_q": 5100,
+      "em_ch": 0,
+      "q_equal": true,
+      "ch_equal": true,
+      "status": "ok"
+    },
+    {
+      "date": "2026-12-08",
+      "symbol": "J",
+      "cn": "焦炭",
+      "official_q": 1146,
+      "official_ch": 0,
+      "em_q": 1146,
+      "em_ch": 0,
+      "q_equal": true,
+      "ch_equal": true,
+      "status": "ok"
+    },
+    {
+      "date": "2026-12-08",
+      "symbol": "P",
+      "cn": "棕榈",
+      "official_q": 1931,
+      "official_ch": 0,
+      "em_q": 1931,
+      "em_ch": 0,
+      "q_equal": true,
+      "ch_equal": true,
+      "status": "ok"
+    }
+  ]
+}

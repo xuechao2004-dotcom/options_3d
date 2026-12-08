@@ -1,0 +1,58 @@
+{
+  "last_success_date": "2026-12-08",
+  "source": "sqlite_exchange_eod_ssot",
+  "stats": {
+    "dates": 120,
+    "rows": 78091,
+    "products": 75,
+    "no_expiry": []
+  },
+  "gaps_over_4d": [
+    "2025-01-27→2025-02-05(9天)",
+    "2025-04-30→2025-05-06(6天)",
+    "2025-09-30→2025-10-09(9天)",
+    "2025-12-31→2026-01-05(5天)",
+    "2026-02-13→2026-02-24(11天)",
+    "2026-04-30→2026-05-06(6天)",
+    "2026-09-30→2026-10-08(8天)"
+  ],
+  "snapshots_supplement": {
+    "date": "2026-12-08",
+    "source": "surface_snapshots(forward/dte) + exchange_eod_sqlite(price=settle, prev=prev_settle, oi)",
+    "phase": "phase1_exchange_eod",
+    "symbols": 74,
+    "generatedAt": "2026-12-08 17:10:16"
+  },
+  "history_supplement": {
+    "date": "2026-12-07",
+    "source": "SHFE/INE kx daily JSON + CZCE DFSStaticFiles FutureDataDaily.txt",
+    "rows": 909,
+    "symbols": 42,
+    "generatedAt": "2026-12-08 09:33:57"
+  },
+  "history_full": {
+    "path": "data/ts/hist",
+    "schema": "workbench snapshot rows (exp/dte/price/oi/volume/settle/prev/chg_pct/oi_chg)",
+    "source": "SHFE/INE 2025-2026 annual packages + kx daily; CZCE DFSStaticFiles daily 2025-01-02..2026-12-07; DCE official API; GFEX annual CSV",
+    "symbols": 75,
+    "rows": 334766,
+    "files": 75,
+    "bytes": 43849690,
+    "first": "2025-01-02",
+    "last": "2026-12-07",
+    "expiry_check": "SHFE/INE/CZCE/DCE/GFEX 到期日与交易所最后交易日 0 差异",
+    "generatedAt": "2026-12-08 11:58:00"
+  },
+  "first_date": "2024-12-02",
+  "generatedAt": "2026-12-08 16:37:21",
+  "ssot": {
+    "db": "C:\\Users\\29294\\Desktop\\options_3d\\data\\ts\\ts_snapshots.sqlite3",
+    "windowDates": 490,
+    "note": "snapshots.js 仅保留最近窗口；完整历史通过 GET /api/ts/hist/{sym} 读取"
+  },
+  "fileWindow": {
+    "dates": 120,
+    "firstDate": "2026-06-15",
+    "lastDate": "2026-12-08"
+  }
+}

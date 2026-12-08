@@ -1,28 +1,40 @@
 @echo off
-chcp 65001 >nul
+chcp 936 >nul
 cd /d "%~dp0"
 
 echo ========================================================
-echo   å•†å“é‡åŒ–å·¥ä½œå° Â· çº¯æœ¬åœ°æé€ŸåŒå¯ (v6.0 / v3.0)
+echo   ÉÌÆ·Á¿»¯¹¤×÷Ì¨ - ÕæÊµºê¹ÛÓë½»Ò×Êı¾İ·şÎñ
 echo ========================================================
 echo.
 
 where python >nul 2>nul
 if errorlevel 1 (
-echo [é”™è¯¯] æœªæ£€æµ‹åˆ° Pythonï¼Œè¯·ç¡®è®¤å·²å®‰è£… Python å¹¶åŠ å…¥ PATHã€‚
-pause
-exit /b 1
+  echo [´íÎó] Î´¼ì²âµ½ Python£¬Çë°²×° Python ²¢¼ÓÈë PATH¡£
+  pause
+  exit /b 1
 )
 
-echo [1/3] æ­£åœ¨åå°å¯åŠ¨å…¨å¸‚åœºèµ„é‡‘æµå‘é‡‡é›†æœåŠ¡ (ç«¯å£ 8766)...
-start "FundFlow-Bridge-8766" /min python flow_bridge.py
+echo [0/4] ÇåÀí±¾¹¤×÷Ì¨ÒÑÓĞ·şÎñ¶Ë¿Ú...
+for %%p in (8765 8766 8767) do (
+  for /f "tokens=5" %%a in ('netstat -ano ^| findstr ":%%p" ^| findstr "LISTENING"') do (
+    taskkill /F /PID %%a /T >nul 2>nul
+  )
+)
+ping -n 3 127.0.0.1 >nul
 
-echo [2/3] 3 ç§’åè‡ªåŠ¨åœ¨æµè§ˆå™¨æ‰“å¼€å·¥ä½œå° http://127.0.0.1:8765/ ...
-start /min "" cmd /c "timeout /t 3 /nobreak >nul & start http://127.0.0.1:8765/"
+echo [1/4] Æô¶¯×Ê½ğÁ÷Ïò²É¼¯·şÎñ 8766...
+start "FundFlow-8766" /min python flow_bridge.py
 
-echo [3/3] æ­£åœ¨å¯åŠ¨å•†å“æœŸæƒ 3D æ›²é¢æ¡¥æ¥æœåŠ¡ (ç«¯å£ 8765)...
+echo [2/4] Æô¶¯ÕæÊµºê¹ÛÓë¿â´æ·şÎñ 8767...
+start "Macro-8767" /min python macro_bridge.py
+
+echo [3/4] ¹¤×÷Ì¨½«ÔÚ·şÎñ¾ÍĞ÷ºó´ò¿ª http://127.0.0.1:8765/ ...
+start /min "" python _launch.py
+
+echo [4/4] Æô¶¯ÆÚÈ¨ 3D ÇúÃæÇÅ½Ó·şÎñ 8765...
+echo       Ç°Ì¨ÔËĞĞ£ºÆÚÈ¨¶¨¼Û worker ¼Ì³Ğ±¾´°¿Ú£¬²»¶îÍâµ¯³öÖÕ¶Ë¡£
 python options_bridge.py
 
 echo.
-echo [æç¤º] 8765 æœŸæƒæœåŠ¡å·²é€€å‡ºã€‚
+echo [ÌáÊ¾] 8765 ÒÑÍË³ö£¬8766/8767 ¿ÉÍ¨¹ı stop.bat Í£Ö¹¡£
 pause

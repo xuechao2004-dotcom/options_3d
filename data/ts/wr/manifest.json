@@ -1,0 +1,30 @@
+{
+  "updated": "2026-12-08 16:32",
+  "ex": {
+    "GFEX": {
+      "receipt": 1889,
+      "delivery": 637,
+      "efp": 340
+    },
+    "SHFE": {
+      "receipt": 10771,
+      "delivery": 813,
+      "efp": 0
+    },
+    "CZCE": {
+      "receipt": 8772,
+      "delivery": 1435,
+      "efp": 699
+    },
+    "DCE": {
+      "receipt": 9248,
+      "delivery": 1617,
+      "efp": 516
+    }
+  },
+  "range": {
+    "receipt_first": "2024-10-28",
+    "receipt_last": "2026-12-08",
+    "receipt_days": 515
+  }
+}

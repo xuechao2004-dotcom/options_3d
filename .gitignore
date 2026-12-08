@@ -4,3 +4,54 @@ __pycache__/
 flow_cache_*.json
 flow_daily_*.json
 surface_snapshots/
+surface_hist/
+data/opt_hist/
+data/ts/option_hist.sqlite3
+data/ts/option_hist.sqlite3-shm
+data/ts/option_hist.sqlite3-wal
+data/history/
+data/archive/
+logs/
+feishu_config.json
+data/advisor_params.json
+dce_config.json
+data/advisor_archive.db
+data/advisor_archive.db-wal
+data/advisor_archive.db-shm
+data/advisor_scheduler_state.json
+
+# === 运行时数据 / 缓存 / 备份 / 日志（可由脚本重建，不入库）===
+backups/
+macro_cache/
+vix_snapshots/
+sentiment_snapshots/
+*.log
+.trae-html-share-packages/
+$null
+
+# data/ts 下：sqlite 库、备份、运行时 marker 与状态文件（核心静态资产 hist/*.js / snapshots.js / wr.js 等保留入库）
+data/ts/ts_snapshots.sqlite3
+data/ts/ts_snapshots.sqlite3-shm
+data/ts/ts_snapshots.sqlite3-wal
+data/ts/*.bak
+data/ts/*.bak_*
+data/ts/.sync_*.done
+data/ts/.opt_hist_*.done
+data/ts/.ts_unified_*.done
+data/ts/sync_checkpoint.json
+data/ts/sync_retry_queue.json
+data/ts/shadow_compare.json
+data/ts/health.json
+data/ts/overrides.json
+data/ts/unified/
+
+# data 下可重建的运行时产物
+data/daily_digest/
+data/opt_pilot/
+
+# 一次性审计产物（不入库）
+_audit_wr.py
+audit_report_*.html
+
+# daily_digest 生成的报告产物
+digest.html

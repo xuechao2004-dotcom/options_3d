@@ -22,12 +22,14 @@
 | 文件 / 目录 | 角色 | 端口 / 路径 | 说明 |
 | :--- | :--- | :--- | :--- |
 | `options_bridge.py` | 期权 3D 曲面后端 (v6.0) | `[http://127.0.0.1:8765](http://127.0.0.1:8765)` | 托管 `index.html`，提供 BAW/B76 定价、Bid/Ask IV、HV20/VRP 与开盘基准接口 |
-| `flow_bridge.py` | 全市场资金流向后端 (v3.0) | `[http://127.0.0.1:8766](http://127.0.0.1:8766)` | 后台 5s 轮询全市场 63 品种主力连续，提供分时资金流热力与板块轮动数据 |
+| `flow_bridge.py` | 全市场资金流向后端 (v3.0) | `[http://127.0.0.1:8766](http://127.0.0.1:8766)` | 后台 5s 轮询全市场 63 品种全部挂牌合约，按持仓加权聚合分时资金流热力与板块轮动数据 |
 | `index.html` | 量化工作台前端 (QUANT v6) | `[http://127.0.0.1:8765/](http://127.0.0.1:8765/)` | 双模块单页应用（3D 波动率曲面 + 全市场资金流向热力） |
 | `start.bat` | 本地一键启动脚本 | 本地运行 | 纯本地秒开双服务，**严禁在启动脚本里加入 `git pull`** 防止盘前网络异常阻断启动 |
 | `surface_snapshots/` | 历史收盘曲面归档目录 | `{SYM}_{YYYYMMDD}.json` | 由 `options_bridge.py` 自动原子写入，用于计算次日「归档收盘」基准与本地 IV 历史分位 |
 | `flow_cache_{YYYYMMDD}.json` | 当日资金流分时缓存 | 根目录 | 由 `flow_bridge.py` 锁外每 25s 原子落盘，并在 `atexit`/`SIGINT` 时立即刷盘 |
-| `margin_overrides.json` | 保证金率覆盖配置（可选） | 根目录 | JSON 字典如 `{"LC": 0.16, "AG": 0.15}`，用于节前/异动提保时覆盖默认保证金率（范围 `0.03~0.50`） |
+| `margin_rates.json` | 合约细则兜底保证金率 | 根目录 | 按 SHFE/INE/DCE/CZCE/GFEX 合约细则整理，覆盖全部 63 品种；仅在逐合约当前费率缺失时兜底，基准日见文件内 `asOf` |
+| `contract_margin_rates.json` | 逐合约当前交易所保证金率（权威口径） | 根目录 | 按交易所当前一般持仓保证金率逐合约整理，`rates` 键为 4 位年月合约代码，`productRates` 保存品种最小/最大/主力/持仓加权费率；由 `_refresh_contract_margins.py` 刷新 |
+| `margin_overrides.json` | 保证金率覆盖配置（可选） | 根目录 | JSON 字典如 `{"LC": 0.16, "AG": 0.15}`，用于节前/异动提保时覆盖默认保证金率（范围 `0.03~0.50`），优先级高于 `contract_margin_rates.json` |
 
 ---
 

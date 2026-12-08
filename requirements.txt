@@ -3,3 +3,7 @@ uvicorn[standard]==0.52.4
 requests==2.34.2
 numpy==2.5.2
 scipy==1.18.1
+pandas==3.0.5
+akshare==1.18.94
+Pillow==13.0.0
+websocket-client==1.9.2
